@@ -8,31 +8,99 @@ import type {
 
 import { MAX_PDF_SCALE, PDF_RESOLUTION } from '@/common/constants';
 
-type PdfjsRuntime = { pdfjs: typeof Pdfjs; worker: PDFWorker };
+type PdfjsRuntime = {
+  pdfjs: typeof Pdfjs;
+  createPdfWorker: () => Worker;
+};
+
+/** A pdf.js worker and the number of open documents using it. */
+type WorkerEntry = {
+  worker: PDFWorker;
+  port: Worker;
+  documents: number;
+  retired: boolean;
+};
 
 let runtime: Promise<PdfjsRuntime> | undefined;
+let currentWorker: WorkerEntry | undefined;
 
 /**
  * Loads pdf.js and its worker on first use, so consumers need no CDN access or
  * manual worker configuration. Both live in lazy chunks outside the main bundle.
- *
- * The worker is wrapped in one long-lived `PDFWorker` handed explicitly to
- * every `getDocument` call. Documents therefore never own the worker: pdf.js
- * only flags a worker as "being destroyed" (making the next `getDocument`
- * throw until the destroy settles) when it created the wrapper itself, which
- * would otherwise break opening a document right after closing another.
  */
 const loadPdfjs = async (): Promise<PdfjsRuntime> => {
   runtime ??= Promise.all([import('pdfjs-dist'), import('./pdfWorker')])
-    .then(([pdfjs, { createPdfWorker }]) => ({
-      pdfjs,
-      worker: pdfjs.PDFWorker.create({ port: createPdfWorker() }),
-    }))
+    .then(([pdfjs, { createPdfWorker }]) => ({ pdfjs, createPdfWorker }))
     .catch((error: unknown) => {
       runtime = undefined;
       throw error;
     });
   return await runtime;
+};
+
+/** Terminates a retired worker once its last document is released. */
+const closeIfIdle = (entry: WorkerEntry): void => {
+  if (entry.retired && entry.documents === 0) {
+    entry.worker.destroy();
+    entry.port.terminate();
+  }
+};
+
+const retireWorker = (entry: WorkerEntry): void => {
+  entry.retired = true;
+  if (currentWorker === entry) {
+    currentWorker = undefined;
+  }
+  closeIfIdle(entry);
+};
+
+/**
+ * Returns the shared worker, wrapped in one long-lived `PDFWorker` handed
+ * explicitly to every `getDocument` call. Documents therefore never own the
+ * worker: pdf.js only flags a worker as "being destroyed" (making the next
+ * `getDocument` throw until the destroy settles) when it created the wrapper
+ * itself, which would otherwise break opening a document right after closing
+ * another.
+ *
+ * A worker that errored or was destroyed is replaced by a new one on a new
+ * port, so that flag cannot apply either. The old one is terminated once the
+ * documents still open on it are destroyed.
+ */
+const acquireWorker = ({
+  pdfjs,
+  createPdfWorker,
+}: PdfjsRuntime): WorkerEntry => {
+  if (currentWorker?.worker.destroyed === true) {
+    retireWorker(currentWorker);
+  }
+  if (currentWorker === undefined) {
+    const port = createPdfWorker();
+    const entry: WorkerEntry = {
+      worker: pdfjs.PDFWorker.create({ port }),
+      port,
+      documents: 0,
+      retired: false,
+    };
+    port.addEventListener('error', () => {
+      retireWorker(entry);
+    });
+    currentWorker = entry;
+  }
+  currentWorker.documents += 1;
+  return currentWorker;
+};
+
+/** Returns an idempotent function that gives the document's slot back. */
+const workerRelease = (entry: WorkerEntry): (() => void) => {
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    entry.documents -= 1;
+    closeIfIdle(entry);
+  };
 };
 
 export type PDFSource = string | Blob | ArrayBuffer | Uint8Array;
@@ -447,12 +515,24 @@ export const openPDF = async (
   if (isAborted()) {
     throw abortError();
   }
-  const { pdfjs, worker } = await loadPdfjs();
+  const pdfjsRuntime = await loadPdfjs();
   const parameters = await toDocumentParameters(source);
   if (isAborted()) {
     throw abortError();
   }
-  const loadingTask = pdfjs.getDocument({ ...parameters, worker });
+  const workerEntry = acquireWorker(pdfjsRuntime);
+  const releaseWorker = workerRelease(workerEntry);
+  const loadingTask = pdfjsRuntime.pdfjs.getDocument({
+    ...parameters,
+    worker: workerEntry.worker,
+  });
+  const close = async (): Promise<void> => {
+    try {
+      await loadingTask.destroy();
+    } finally {
+      releaseWorker();
+    }
+  };
   const onAbort = (): void => {
     void loadingTask.destroy();
   };
@@ -461,16 +541,18 @@ export const openPDF = async (
   try {
     pdf = await loadingTask.promise;
   } catch (error: unknown) {
+    // Not awaited: on a dead worker the destroy may never settle.
+    close().catch(() => undefined);
     throw isAborted() ? abortError() : error;
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
   if (isAborted()) {
-    await loadingTask.destroy();
+    await close();
     throw abortError();
   }
   if (options.maxPages !== undefined && pdf.numPages > options.maxPages) {
-    await loadingTask.destroy();
+    await close();
     throw tooManyPagesError();
   }
 
@@ -497,7 +579,11 @@ export const openPDF = async (
       },
     }),
     destroy: async () => {
-      await queue.destroy();
+      try {
+        await queue.destroy();
+      } finally {
+        releaseWorker();
+      }
     },
   };
 };
