@@ -120,4 +120,53 @@ describe('built library AnnotationLens', () => {
       });
     });
   });
+
+  it('logs an error and draws no shapes when the next image fails to load', () => {
+    cy.intercept('GET', '/broken-image.jpg', {
+      statusCode: 200,
+      headers: { 'content-type': 'image/jpeg' },
+      body: 'not an image',
+    });
+    loadDist().then((lib) => {
+      cy.window().then((win) => {
+        cy.spy(win.console, 'error').as('consoleError');
+      });
+      let stage: Stage | undefined;
+      const ImageSwitcher = (): React.JSX.Element => {
+        const [image, setImage] = useState(dummyImage);
+        return (
+          <>
+            <button
+              data-cy="broken-image"
+              onClick={() => {
+                setImage('/broken-image.jpg');
+              }}
+            >
+              broken image
+            </button>
+            <lib.AnnotationLens
+              id={containerId}
+              data={{ image, shapes: dummyShapes }}
+              style={CONTAINER_STYLE}
+              getStage={(value) => {
+                stage = value;
+              }}
+            />
+          </>
+        );
+      };
+      cy.mount(<ImageSwitcher />);
+      cy.wrap(null).should(() => {
+        expect(stage?.find('Line')).to.have.length(dummyShapes.length);
+      });
+      cy.get('[data-cy="broken-image"]').click();
+      cy.get('@consoleError').should(
+        'have.been.calledWith',
+        'AnnotationLens : the image could not be loaded',
+      );
+      cy.wrap(null).then(() => {
+        expect(stage?.find('Line')).to.have.length(0);
+      });
+    });
+  });
 });

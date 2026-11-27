@@ -107,6 +107,10 @@ export default function AnnotationLens({
       imageBoundingBoxObject.current = null;
       return;
     }
+    // Shapes belong to the new image: don't draw them over the previous one
+    // while it loads. The image version bump on load redraws them.
+    clearLayers(layersObject.current);
+    imageBoundingBoxObject.current = null;
     const controller = new AbortController();
     const { signal } = controller;
     void (async () => {
@@ -131,6 +135,11 @@ export default function AnnotationLens({
               imageDataObject.current,
             ) ?? null;
           setImageVersion((v) => v + 1);
+        };
+        element.onerror = () => {
+          if (!signal.aborted) {
+            console.error('AnnotationLens : the image could not be loaded');
+          }
         };
         element.src = src;
       } catch (error) {

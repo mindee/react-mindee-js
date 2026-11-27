@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AnnotationShape, AnnotationViewerOptions } from '@/index';
+import anotherDummyImage from 'cypress/assets/another-demo.jpg';
 import dummyImage from 'cypress/assets/demo.jpg';
 import { dummyShapes } from 'cypress/assets/shapes';
 import type { Line } from 'konva/lib/shapes/Line';
@@ -55,6 +56,48 @@ const mountViewer = (
         return stage;
       },
     }));
+};
+
+/**
+ * Mounts the built AnnotationViewer with a button that switches it to the
+ * next image of the list, keeping the same shapes and the same instance.
+ */
+const mountImageSwitcher = (
+  lib: DistLibrary,
+  images: string[],
+): Cypress.Chainable<MountResult> => {
+  let stage: Stage | undefined;
+  const ImageSwitcher = (): React.JSX.Element => {
+    const [index, setIndex] = useState(0);
+    return (
+      <>
+        <button
+          data-cy="next-image"
+          onClick={() => {
+            setIndex((value) => value + 1);
+          }}
+        >
+          next image
+        </button>
+        <lib.AnnotationViewer
+          id={containerId}
+          data={{ image: images[index], shapes: dummyShapes }}
+          style={CONTAINER_STYLE}
+          getStage={(value) => {
+            stage = value;
+          }}
+        />
+      </>
+    );
+  };
+  return cy.mount(<ImageSwitcher />).then(() => ({
+    stage: (): Stage => {
+      if (stage === undefined) {
+        throw new Error('getStage was never called');
+      }
+      return stage;
+    },
+  }));
 };
 
 const waitForShapes = (stage: () => Stage, count: number): void => {
@@ -482,6 +525,70 @@ describe('built library AnnotationViewer', () => {
         ({ stage }) => {
           waitForShapes(stage, dummyShapes.length + 1);
           cy.get('@consoleWarn').should('have.been.called');
+        },
+      );
+    });
+  });
+
+  it('does not draw the shapes over the previous image while the next one loads', () => {
+    // Assets served by the dev server are not interceptable: serve one
+    // through a stubbed URL to slow it down.
+    cy.intercept('GET', '/slow-image.jpg', (req) => {
+      req.url = new URL(anotherDummyImage, req.url).href;
+      req.on('response', (res) => {
+        res.setDelay(1000);
+      });
+    });
+    loadDist().then((lib) => {
+      mountImageSwitcher(lib, [dummyImage, '/slow-image.jpg']).then(
+        ({ stage }) => {
+          waitForShapes(stage, dummyShapes.length);
+          cy.get('[data-cy="next-image"]').click();
+          cy.wrap(null).then(() => {
+            expect(stage().find('Line')).to.have.length(0);
+          });
+          cy.wait(500);
+          cy.wrap(null).then(() => {
+            expect(stage().find('Line')).to.have.length(0);
+          });
+          waitForShapes(stage, dummyShapes.length);
+          cy.wrap(null).should(() => {
+            const image = stage().findOne('Image')?.getAttr('image') as
+              HTMLImageElement | undefined;
+            expect(image?.src).to.contain('/slow-image.jpg');
+          });
+        },
+      );
+    });
+  });
+
+  it('logs an error and draws no shapes when the next image fails to load', () => {
+    cy.intercept('GET', '/broken-image.jpg', {
+      statusCode: 200,
+      headers: { 'content-type': 'image/jpeg' },
+      body: 'not an image',
+    });
+    loadDist().then((lib) => {
+      cy.window().then((win) => {
+        cy.spy(win.console, 'error').as('consoleError');
+      });
+      mountImageSwitcher(lib, [dummyImage, '/broken-image.jpg']).then(
+        ({ stage }) => {
+          waitForShapes(stage, dummyShapes.length);
+          cy.get('[data-cy="next-image"]').click();
+          cy.get('@consoleError').should(
+            'have.been.calledWith',
+            'AnnotationViewer : the image could not be loaded',
+          );
+          // A resize refits the previous image but must not bring the
+          // shapes back over it.
+          cy.window().then((win) => {
+            win.dispatchEvent(new win.Event('resize'));
+          });
+          cy.wait(200);
+          cy.wrap(null).then(() => {
+            expect(stage().find('Line')).to.have.length(0);
+          });
         },
       );
     });

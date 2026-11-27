@@ -111,6 +111,8 @@ export default function AnnotationViewer({
   });
   const stageObject = useRef<Konva.Stage | null>(null);
   const imageBoundingBoxObject = useRef<ImageBoundingBox | null>(null);
+  // True from an image change until the new image loads (stays true if it fails).
+  const isImagePendingRef = useRef(false);
   const [imageVersion, setImageVersion] = useState(0);
 
   const optionsRef = useRef(options);
@@ -142,8 +144,12 @@ export default function AnnotationViewer({
     if (!imageBoundingBox) {
       return;
     }
-    imageBoundingBoxObject.current = imageBoundingBox;
     layersObject.current.image.batchDraw();
+    if (isImagePendingRef.current) {
+      // The box is the previous image's: keep the shapes off it.
+      return;
+    }
+    imageBoundingBoxObject.current = imageBoundingBox;
     setImageVersion((v) => v + 1);
   };
 
@@ -242,8 +248,14 @@ export default function AnnotationViewer({
       imageDataObject.current.element = new Image();
       imageDataObject.current.shape.image(imageDataObject.current.element);
       imageBoundingBoxObject.current = null;
+      isImagePendingRef.current = false;
       return;
     }
+    // Shapes belong to the new image: don't draw them over the previous one
+    // while it loads. The image version bump on load redraws them.
+    clearLayers(layersObject.current);
+    imageBoundingBoxObject.current = null;
+    isImagePendingRef.current = true;
     const controller = new AbortController();
     const { signal } = controller;
     void (async () => {
@@ -259,7 +271,13 @@ export default function AnnotationViewer({
           }
           imageDataObject.current.element = element;
           imageDataObject.current.shape.image(element);
+          isImagePendingRef.current = false;
           fitImageToContainer();
+        };
+        element.onerror = () => {
+          if (!signal.aborted) {
+            console.error('AnnotationViewer : the image could not be loaded');
+          }
         };
         element.src = src;
       } catch (error) {
