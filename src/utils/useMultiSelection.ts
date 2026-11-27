@@ -1,5 +1,7 @@
-import { useRef, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import type Konva from 'konva';
+
+import { getZoomScale } from '@/utils/zoom';
 
 import useEventListener from './useEventListener';
 
@@ -20,16 +22,18 @@ export default function useMultiSelection({
   isSelectionActiveRef,
   isEnabled,
 }: Props): void {
-  const wasDraggableRef = useRef(false);
+  const exitSelectionMode = (): void => {
+    const stage = stageRef.current;
+    // The zoom may have changed while the modifier was held, so derive the
+    // drag state from the current zoom instead of restoring a snapshot.
+    stage?.draggable(getZoomScale(stage) > 1);
+    isSelectionActiveRef.current = false;
+  };
 
   useEventListener('keydown', (event) => {
     event.stopPropagation();
     if (!isEnabled || !isSelectionModifier(event)) {
       return;
-    }
-    // Key repeat fires keydown repeatedly: only capture the pre-selection state once.
-    if (!isSelectionActiveRef.current) {
-      wasDraggableRef.current = stageRef.current?.draggable() ?? false;
     }
     stageRef.current?.draggable(false);
     isSelectionActiveRef.current = true;
@@ -39,7 +43,14 @@ export default function useMultiSelection({
     if (!isSelectionActiveRef.current || !isSelectionModifier(event)) {
       return;
     }
-    stageRef.current?.draggable(wasDraggableRef.current);
-    isSelectionActiveRef.current = false;
+    exitSelectionMode();
+  });
+  // The keyup is never received if the window loses focus while the
+  // modifier is held (e.g. Alt+Tab).
+  useEventListener('blur', () => {
+    if (!isSelectionActiveRef.current) {
+      return;
+    }
+    exitSelectionMode();
   });
 }

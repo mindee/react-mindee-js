@@ -276,6 +276,91 @@ describe('built library AnnotationViewer', () => {
     );
   });
 
+  it('makes the stage draggable when Ctrl is released after zooming in while held', () => {
+    loadDist().then((lib) => {
+      mountViewer(lib, { options: { enableSelection: true } }).then(
+        ({ stage }) => {
+          waitForShapes(stage, dummyShapes.length);
+          cy.get(`#${containerId}`).trigger('keydown', {
+            key: 'Control',
+            ctrlKey: true,
+          });
+          cy.get(`#${containerId}`).trigger('wheel', { deltaY: -60 });
+          cy.get(`#${containerId}`).trigger('keyup', { key: 'Control' });
+          cy.wrap(null).should(() => {
+            expect(lib.getZoomScale(stage())).to.be.greaterThan(1);
+            expect(stage().draggable()).to.equal(true);
+          });
+        },
+      );
+    });
+  });
+
+  it('keeps the stage fixed when Ctrl is released after zooming back to fit while held', () => {
+    loadDist().then((lib) => {
+      mountViewer(lib, { options: { enableSelection: true } }).then(
+        ({ stage }) => {
+          waitForShapes(stage, dummyShapes.length);
+          cy.get(`#${containerId}`).trigger('wheel', { deltaY: -60 });
+          cy.wrap(null).should(() => {
+            expect(stage().draggable()).to.equal(true);
+          });
+          cy.get(`#${containerId}`).trigger('keydown', {
+            key: 'Control',
+            ctrlKey: true,
+          });
+          cy.get(`#${containerId}`)
+            .trigger('wheel', { deltaY: 60 })
+            .trigger('wheel', { deltaY: 60 });
+          cy.get(`#${containerId}`).trigger('keyup', { key: 'Control' });
+          cy.wrap(null).should(() => {
+            expect(lib.getZoomScale(stage())).to.equal(1);
+            expect(stage().draggable()).to.equal(false);
+          });
+        },
+      );
+    });
+  });
+
+  it('leaves selection mode when the window loses focus while Ctrl is held', () => {
+    const onShapeMultiSelect = cy.spy().as('onShapeMultiSelect');
+    loadDist().then((lib) => {
+      mountViewer(lib, {
+        options: { enableSelection: true },
+        onShapeMultiSelect,
+      }).then(({ stage }) => {
+        waitForShapes(stage, dummyShapes.length);
+        cy.get(`#${containerId}`).trigger('wheel', { deltaY: -60 });
+        cy.get(`#${containerId}`).trigger('keydown', {
+          key: 'Control',
+          ctrlKey: true,
+        });
+        cy.wrap(null).should(() => {
+          expect(stage().draggable()).to.equal(false);
+        });
+        cy.window().then((win) => {
+          win.dispatchEvent(new win.FocusEvent('blur'));
+        });
+        cy.wrap(null).should(() => {
+          expect(stage().draggable()).to.equal(true);
+        });
+        // Back at fit, a drag must not start a selection anymore.
+        cy.get(`#${containerId}`)
+          .trigger('wheel', { deltaY: 60 })
+          .trigger('wheel', { deltaY: 60 });
+        cy.get(`#${containerId}`)
+          .children()
+          .trigger('mousedown', { which: 1, clientX: 10, clientY: 10 })
+          .trigger('mousemove', { which: 1, clientX: 600, clientY: 300 })
+          .trigger('mouseup');
+        cy.wrap(null).then(() => {
+          expect(stage().findOne('Rect')?.visible()).to.equal(false);
+        });
+        cy.get('@onShapeMultiSelect').should('not.have.been.called');
+      });
+    });
+  });
+
   it('zooms in on wheel up, exposes the level through getZoomScale and respects the max', () => {
     loadDist().then((lib) => {
       mountViewer(lib, {
