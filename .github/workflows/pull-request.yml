@@ -17,7 +17,15 @@ jobs:
     uses: ./.github/workflows/_test-components.yml
     needs: static_analysis
     secrets: inherit
+    with:
+      # The Cypress jobs run in this image so the browser version is pinned
+      # instead of following the ubuntu-latest runner: a new Chrome can break
+      # Cypress (e.g. Chrome 158 with Cypress < 16.3) or shift image snapshots.
+      # Bump it deliberately, together with Cypress when needed.
+      cypress-image: &cypress-image cypress/browsers:node-26.13.1-chrome-157.0.8103.50-1-ff-160.0-edge-157.0.4341.46-1
   test_integration:
     uses: ./.github/workflows/_test-integration.yml
     needs: static_analysis
     secrets: inherit
+    with:
+      cypress-image: *cypress-image

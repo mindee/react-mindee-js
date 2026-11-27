@@ -2,6 +2,11 @@ name: Component Tests
 
 on:
   workflow_call:
+    inputs:
+      cypress-image:
+        description: cypress/browsers image the tests run in (pins the Chrome version)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -10,6 +15,10 @@ jobs:
   cypress:
     name: Run Cypress component tests
     runs-on: ubuntu-latest
+    container:
+      image: ${{ inputs.cypress-image }}
+      # Non-root user expected by cypress-io/github-action inside containers.
+      options: --user 1001
 
     steps:
       - name: Check out Git repository
