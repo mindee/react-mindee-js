@@ -111,6 +111,59 @@ const mountImageSwitcher = (
   }));
 };
 
+/**
+ * Mounts the built AnnotationViewer with buttons that move to the next options
+ * of the list or re-render with the same ones. `optionsAt` is called on every
+ * render, so the viewer gets a new (but equal) options object each time.
+ */
+const mountOptionsSwitcher = (
+  lib: DistLibrary,
+  optionsAt: (step: number) => AnnotationViewerOptions,
+): Cypress.Chainable<MountResult> => {
+  let stage: Stage | undefined;
+  const OptionsSwitcher = (): React.JSX.Element => {
+    const [step, setStep] = useState(0);
+    const [, setRenderCount] = useState(0);
+    return (
+      <>
+        <button
+          data-cy="next-options"
+          onClick={() => {
+            setStep((value) => value + 1);
+          }}
+        >
+          next options
+        </button>
+        <button
+          data-cy="rerender"
+          onClick={() => {
+            setRenderCount((value) => value + 1);
+          }}
+        >
+          rerender
+        </button>
+        <lib.AnnotationViewer
+          id={containerId}
+          data={{ image: dummyImage, shapes: dummyShapes }}
+          options={optionsAt(step)}
+          style={CONTAINER_STYLE}
+          getStage={(value) => {
+            stage = value;
+          }}
+        />
+      </>
+    );
+  };
+  return cy.mount(<OptionsSwitcher />).then(() => ({
+    stage: (): Stage => {
+      if (stage === undefined) {
+        throw new Error('getStage was never called');
+      }
+      return stage;
+    },
+  }));
+};
+
 const waitForShapes = (stage: () => Stage, count: number): void => {
   cy.wrap(null).should(() => {
     expect(stage().find('Line')).to.have.length(count);
@@ -662,6 +715,83 @@ describe('built library AnnotationViewer', () => {
           });
         },
       );
+    });
+  });
+
+  it('redraws when an option that JSON cannot serialise changes', () => {
+    const patterns = [new Image(), new Image()];
+    loadDist().then((lib) => {
+      mountOptionsSwitcher(lib, (step) => ({
+        shapeConfig: { fillPatternImage: patterns[step] },
+      })).then(({ stage }) => {
+        cy.wrap(null).should(() => {
+          expect(stage().findOne('Line')?.getAttr('fillPatternImage')).to.equal(
+            patterns[0],
+          );
+        });
+        cy.get('[data-cy="next-options"]').click();
+        cy.wrap(null).should(() => {
+          expect(stage().findOne('Line')?.getAttr('fillPatternImage')).to.equal(
+            patterns[1],
+          );
+        });
+      });
+    });
+  });
+
+  it('accepts circular option values', () => {
+    type Cyclic = { self?: Cyclic };
+    const cyclic: Cyclic = {};
+    cyclic.self = cyclic;
+    loadDist().then((lib) => {
+      mountViewer(lib, {
+        options: { shapeConfig: { stroke: 'blue', cyclic } },
+      }).then(({ stage }) => {
+        waitForShapes(stage, dummyShapes.length);
+        cy.wrap(null).should(() => {
+          expect(stage().findOne('Line')?.getAttr('stroke')).to.equal('blue');
+        });
+      });
+    });
+  });
+
+  it('keeps the drawn shapes when re-rendered with equal options and new callbacks', () => {
+    loadDist().then((lib) => {
+      mountOptionsSwitcher(lib, () => ({
+        shapeConfig: { opacity: 0.4 },
+        onClick: () => undefined,
+      })).then(({ stage }) => {
+        waitForShapes(stage, dummyShapes.length);
+        cy.wrap(null).then(() => {
+          const firstLine = stage().findOne('Line');
+          cy.get('[data-cy="rerender"]').click();
+          cy.wait(200);
+          cy.wrap(null).then(() => {
+            expect(stage().findOne('Line')).to.equal(firstLine);
+          });
+        });
+      });
+    });
+  });
+
+  it('drops the selection rectangle keys removed from selectionRectConfig', () => {
+    const configs = [{ fill: 'green', stroke: 'black' }, { fill: 'green' }];
+    loadDist().then((lib) => {
+      mountOptionsSwitcher(lib, (step) => ({
+        enableSelection: true,
+        selectionRectConfig: configs[step],
+      })).then(({ stage }) => {
+        cy.wrap(null).should(() => {
+          expect(stage().findOne('Rect')?.getAttr('stroke')).to.equal('black');
+        });
+        cy.get('[data-cy="next-options"]').click();
+        cy.wrap(null).should(() => {
+          const rect = stage().findOne('Rect');
+          expect(rect?.getAttr('fill')).to.equal('green');
+          expect(rect?.getAttr('stroke')).to.equal(undefined);
+          expect(rect?.visible()).to.equal(false);
+        });
+      });
     });
   });
 

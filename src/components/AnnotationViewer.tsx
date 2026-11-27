@@ -28,6 +28,7 @@ import {
   setStageBasedImagePosition,
 } from '@/utils/image';
 import { clearLayers } from '@/utils/layer';
+import { areOptionsEqual, isSameOptionValue } from '@/utils/options';
 import { rotateImage } from '@/utils/orientation';
 import {
   createSelectionRect,
@@ -37,6 +38,8 @@ import {
 } from '@/utils/selection';
 import useMultiSelection from '@/utils/useMultiSelection';
 import { getZoomScale, handleStageZoom, handleZoomScale } from '@/utils/zoom';
+
+const OPTION_CALLBACKS = ['onClick', 'onMouseEnter', 'onMouseLeave'];
 
 type ShapeCallbacks = Pick<
   AnnotationViewerProps,
@@ -58,7 +61,6 @@ const drawViewerShapes = (
 ): void => {
   shapesLayer.destroyChildren();
   if (options.enableSelection === true) {
-    selectionRect.setAttrs({ ...options.selectionRectConfig });
     shapesLayer.add(selectionRect);
   }
   if (!shapes) {
@@ -97,7 +99,6 @@ export default function AnnotationViewer({
     ...DEFAULT_ANNOTATION_VIEWER_OPTIONS,
     ...customOptions,
   };
-  const optionsKey = JSON.stringify(options);
   const isSelectionActiveRef = useRef(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const selectionRectObject = useRef(createSelectionRect(options));
@@ -119,6 +120,11 @@ export default function AnnotationViewer({
   const [loadedImageVersion, setLoadedImageVersion] = useState(0);
 
   const optionsRef = useRef(options);
+  const drawnRef = useRef<{
+    shapes: AnnotationShape[] | undefined;
+    options: AnnotationViewerOptions;
+    imageVersion: number;
+  } | null>(null);
   const callbacksRef = useRef<ShapeCallbacks>({});
   useEffect(() => {
     optionsRef.current = options;
@@ -295,13 +301,36 @@ export default function AnnotationViewer({
     };
   }, [image, orientation]);
 
+  // Runs after every render: `options` is a new object each time, so redraw
+  // only when what it draws changed. Callbacks are read through optionsRef.
   useEffect(() => {
+    const drawn = drawnRef.current;
+    if (
+      drawn !== null &&
+      drawn.shapes === shapes &&
+      drawn.imageVersion === imageVersion &&
+      areOptionsEqual(drawn.options, options, OPTION_CALLBACKS)
+    ) {
+      return;
+    }
+    if (
+      drawn !== null &&
+      !isSameOptionValue(
+        drawn.options.selectionRectConfig,
+        options.selectionRectConfig,
+      )
+    ) {
+      // Rebuild from the defaults: setAttrs would keep the keys a consumer removed.
+      selectionRectObject.current.destroy();
+      selectionRectObject.current = createSelectionRect(options);
+    }
+    drawnRef.current = { shapes, options, imageVersion };
     drawViewerShapes(
       layersObject.current.shapes,
       shapes,
       imageBoundingBoxObject.current,
       {
-        ...optionsRef.current,
+        ...options,
         onClick: (polygon) => optionsRef.current.onClick?.(polygon),
         onMouseEnter: (polygon) => {
           optionsRef.current.onMouseEnter?.(polygon);
@@ -319,7 +348,7 @@ export default function AnnotationViewer({
           callbacksRef.current.onShapeMouseLeave?.(shape),
       },
     );
-  }, [shapes, optionsKey, imageVersion]);
+  });
 
   // Applied to each new image and when the level changes. A resize refits
   // the image instead. Falsy levels (undefined, 0, NaN) are ignored, as in v1.

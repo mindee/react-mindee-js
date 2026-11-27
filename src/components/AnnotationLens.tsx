@@ -26,6 +26,7 @@ import type {
 import { mapShapesToPolygons } from '@/utils/canvas';
 import { handleResizeImage, prepareImage } from '@/utils/image';
 import { clearLayers } from '@/utils/layer';
+import { areOptionsEqual } from '@/utils/options';
 import { rotateImage } from '@/utils/orientation';
 import { handleLensZoom } from '@/utils/zoom';
 
@@ -58,11 +59,11 @@ export default function AnnotationLens({
     ...DEFAULT_ANNOTATION_LENS_OPTIONS,
     ...customOptions,
   };
-  const optionsKey = JSON.stringify(options);
-  const optionsRef = useRef(options);
-  useEffect(() => {
-    optionsRef.current = options;
-  });
+  const drawnRef = useRef<{
+    shapes: AnnotationShape[] | undefined;
+    options: AnnotationLensOptions;
+    imageVersion: number;
+  } | null>(null);
   const imageDataObject = useRef<ImageData>({
     element: new Image(),
     shape: new Konva.Image({ image: new Image() }),
@@ -162,14 +163,26 @@ export default function AnnotationLens({
     );
   }, [pointerPosition, zoomLevel, imageVersion]);
 
+  // Runs after every render: `options` is a new object each time, so redraw
+  // only when what it draws changed.
   useEffect(() => {
+    const drawn = drawnRef.current;
+    if (
+      drawn !== null &&
+      drawn.shapes === shapes &&
+      drawn.imageVersion === imageVersion &&
+      areOptionsEqual(drawn.options, options)
+    ) {
+      return;
+    }
+    drawnRef.current = { shapes, options, imageVersion };
     drawLensShapes(
       layersObject.current.shapes,
       shapes,
       imageBoundingBoxObject.current,
-      optionsRef.current,
+      options,
     );
-  }, [shapes, optionsKey, imageVersion]);
+  });
 
   return (
     <div
