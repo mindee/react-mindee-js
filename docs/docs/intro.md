@@ -31,14 +31,16 @@ The React SDK is compatible with `React 18` and `React 19`, and requires `Node.j
 
 The easiest way to use react-select is to install it from npm and build it into your app with Webpack.
 
+`konva` is a peer dependency, like `react`: install it alongside the SDK.
+
 ```bash
-npm install --save react-mindee-js
+npm install --save react-mindee-js konva@^10
 ```
 
 or using yarn
 
 ```
-yarn add react-mindee-js
+yarn add react-mindee-js konva@^10
 ```
 
 ## Usage

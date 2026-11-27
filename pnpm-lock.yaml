@@ -175,19 +175,6 @@ overrides:
 importers:
 
   .:
-    dependencies:
-      heic2any:
-        specifier: ^0.0.4
-        version: 0.0.4
-      konva:
-        specifier: ^10.7.0
-        version: 10.7.0
-      pdfjs-dist:
-        specifier: ^6.3.289
-        version: 6.3.289
-      utif:
-        specifier: ^3.1.0
-        version: 3.1.0
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -234,12 +221,21 @@ importers:
       globals:
         specifier: ^17.12.0
         version: 17.12.0
+      heic2any:
+        specifier: ^0.0.4
+        version: 0.0.4
       jiti:
         specifier: ^2.7.0
         version: 2.7.0
+      konva:
+        specifier: ^10.7.0
+        version: 10.7.0
       license-checker-rseidelsohn:
         specifier: ^5.0.1
         version: 5.0.1(supports-color@8.1.1)
+      pdfjs-dist:
+        specifier: ^6.3.289
+        version: 6.3.289
       prettier:
         specifier: ^3.9.9
         version: 3.9.9
@@ -255,6 +251,9 @@ importers:
       typescript-eslint:
         specifier: ^8.71.0
         version: 8.71.0(eslint@10.11.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
+      utif:
+        specifier: ^3.1.0
+        version: 3.1.0
       vite:
         specifier: ^8.3.3
         version: 8.3.5(@types/node@24.19.0)(jiti@2.7.0)

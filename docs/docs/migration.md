@@ -19,6 +19,8 @@ Previously `options.zoom.max` was compared against the absolute canvas scale, so
 
 The library now uses Konva 10 (v1 used Konva 8). The `Stage` handed out by `getStage` and the Konva nodes passed to the `options` callbacks are Konva 10 objects. If you call Konva APIs on them directly, check the breaking changes of Konva 9 and 10 in the [Konva changelog](https://github.com/konvajs/konva/blob/master/CHANGELOG.md).
 
+`konva` is now a peer dependency instead of being bundled: install it yourself (`npm install konva@^10`), so that your app and the SDK share a single copy.
+
 ### Stricter `AnnotationShape` typing
 
 `AnnotationShape<T = any>` became `AnnotationShape<T extends object = object>`. A bare `AnnotationShape` no longer lets you read your own fields; declare them instead:
