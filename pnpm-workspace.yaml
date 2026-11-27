@@ -1,12 +1,13 @@
 allowBuilds:
-  # optional dep of pdfjs-dist 3.x (Node only); not needed in the browser
+  # Optional peer of konva for Node rendering (native node-canvas build).
+  # Not installed: the library and its tests only run in the browser.
+  # Keep its build script denied if something ever pulls it in.
   canvas: false
   cypress: true
   esbuild: true
 overrides:
   fast-uri@>=3.0.0 <3.1.9: ^3.1.9
   ip-address@<=10.7.3: ^10.7.4
-  pdfjs-dist@<=4.1.392: ^4.2.67
   source-map-js@>=1.0.0 <1.2.2: ^1.2.2
   tar@<=7.5.20: ^7.5.21
   undici@>=6.5.0 <6.29.1: ^6.29.1
