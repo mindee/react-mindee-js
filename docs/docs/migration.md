@@ -15,6 +15,32 @@ sidebar_position: 5
 
 Previously `options.zoom.max` was compared against the absolute canvas scale, so the reachable magnification depended on the pixel size of the image. It is now a factor relative to the image **fitted in the container** (`1` = fits). If you relied on the old behaviour, lower large values (a `max` of `10` now means "ten times the fitted size").
 
+### Konva 10
+
+The library now uses Konva 10 (v1 used Konva 8). The `Stage` handed out by `getStage` and the Konva nodes passed to the `options` callbacks are Konva 10 objects. If you call Konva APIs on them directly, check the breaking changes of Konva 9 and 10 in the [Konva changelog](https://github.com/konvajs/konva/blob/master/CHANGELOG.md).
+
+### Stricter `AnnotationShape` typing
+
+`AnnotationShape<T = any>` became `AnnotationShape<T extends object = object>`. A bare `AnnotationShape` no longer lets you read your own fields; declare them instead:
+
+```ts
+// v1
+const label = (shape: AnnotationShape) => shape.featureName
+
+// v2
+type FieldShape = AnnotationShape<{ featureName: string }>
+const label = (shape: FieldShape) => shape.featureName
+```
+
+A `FieldShape[]` can be passed as `data.shapes` as is. The callbacks (`onShapeClick`, `onShapeMultiSelect`…) and `getShapeFromNode` still give a bare `AnnotationShape`, so cast it there:
+
+```tsx
+<AnnotationViewer
+  data={{ image, shapes }}
+  onShapeClick={(shape) => select((shape as FieldShape).featureName)}
+/>
+```
+
 ### PDF helpers
 
 | v1                                           | v2                                                                                                                         |
