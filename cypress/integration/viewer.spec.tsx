@@ -59,16 +59,18 @@ const mountViewer = (
 };
 
 /**
- * Mounts the built AnnotationViewer with a button that switches it to the
- * next image of the list, keeping the same shapes and the same instance.
+ * Mounts the built AnnotationViewer with buttons that switch it to the next
+ * image of the list or set customZoomLevel to 0, keeping the same instance.
  */
 const mountImageSwitcher = (
   lib: DistLibrary,
   images: string[],
+  initialZoomLevel?: number,
 ): Cypress.Chainable<MountResult> => {
   let stage: Stage | undefined;
   const ImageSwitcher = (): React.JSX.Element => {
     const [index, setIndex] = useState(0);
+    const [zoomLevel, setZoomLevel] = useState(initialZoomLevel);
     return (
       <>
         <button
@@ -79,9 +81,18 @@ const mountImageSwitcher = (
         >
           next image
         </button>
+        <button
+          data-cy="zero-zoom"
+          onClick={() => {
+            setZoomLevel(0);
+          }}
+        >
+          zero zoom
+        </button>
         <lib.AnnotationViewer
           id={containerId}
           data={{ image: images[index], shapes: dummyShapes }}
+          customZoomLevel={zoomLevel}
           style={CONTAINER_STYLE}
           getStage={(value) => {
             stage = value;
@@ -436,6 +447,66 @@ describe('built library AnnotationViewer', () => {
       mountViewer(lib, { customZoomLevel: 1.75 }).then(({ stage }) => {
         waitForShapes(stage, dummyShapes.length);
         cy.wrap(null).should(() => {
+          expect(lib.getZoomScale(stage())).to.be.closeTo(1.75, 0.01);
+        });
+      });
+    });
+  });
+
+  it('refits the image on resize instead of reapplying customZoomLevel', () => {
+    loadDist().then((lib) => {
+      mountViewer(lib, { customZoomLevel: 1.75 }).then(({ stage }) => {
+        waitForShapes(stage, dummyShapes.length);
+        cy.wrap(null).should(() => {
+          expect(lib.getZoomScale(stage())).to.be.closeTo(1.75, 0.01);
+        });
+        cy.window().then((win) => {
+          win.dispatchEvent(new win.Event('resize'));
+        });
+        // Not retried: the stage is at fit right after the resize, the bug
+        // reapplied the level on the next render.
+        cy.wait(200);
+        cy.wrap(null).then(() => {
+          expect(lib.getZoomScale(stage())).to.equal(1);
+        });
+      });
+    });
+  });
+
+  it('reapplies customZoomLevel when a new image loads', () => {
+    loadDist().then((lib) => {
+      mountImageSwitcher(lib, [dummyImage, anotherDummyImage], 1.75).then(
+        ({ stage }) => {
+          waitForShapes(stage, dummyShapes.length);
+          cy.window().then((win) => {
+            win.dispatchEvent(new win.Event('resize'));
+          });
+          cy.wait(200);
+          cy.wrap(null).then(() => {
+            expect(lib.getZoomScale(stage())).to.equal(1);
+          });
+          cy.get('[data-cy="next-image"]').click();
+          cy.wrap(null).should(() => {
+            const image = stage().findOne('Image')?.getAttr('image') as
+              HTMLImageElement | undefined;
+            expect(image?.src).to.contain('another-demo.jpg');
+            expect(lib.getZoomScale(stage())).to.be.closeTo(1.75, 0.01);
+          });
+        },
+      );
+    });
+  });
+
+  it('ignores a customZoomLevel of 0', () => {
+    loadDist().then((lib) => {
+      mountImageSwitcher(lib, [dummyImage], 1.75).then(({ stage }) => {
+        waitForShapes(stage, dummyShapes.length);
+        cy.wrap(null).should(() => {
+          expect(lib.getZoomScale(stage())).to.be.closeTo(1.75, 0.01);
+        });
+        cy.get('[data-cy="zero-zoom"]').click();
+        cy.wait(200);
+        cy.wrap(null).then(() => {
           expect(lib.getZoomScale(stage())).to.be.closeTo(1.75, 0.01);
         });
       });

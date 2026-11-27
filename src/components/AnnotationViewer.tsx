@@ -113,7 +113,10 @@ export default function AnnotationViewer({
   const imageBoundingBoxObject = useRef<ImageBoundingBox | null>(null);
   // True from an image change until the new image loads (stays true if it fails).
   const isImagePendingRef = useRef(false);
+  // Bumped whenever the image is fitted (new image or resize).
   const [imageVersion, setImageVersion] = useState(0);
+  // Bumped only when a new image has loaded, not on resize.
+  const [loadedImageVersion, setLoadedImageVersion] = useState(0);
 
   const optionsRef = useRef(options);
   const callbacksRef = useRef<ShapeCallbacks>({});
@@ -273,6 +276,7 @@ export default function AnnotationViewer({
           imageDataObject.current.shape.image(element);
           isImagePendingRef.current = false;
           fitImageToContainer();
+          setLoadedImageVersion((v) => v + 1);
         };
         element.onerror = () => {
           if (!signal.aborted) {
@@ -317,8 +321,14 @@ export default function AnnotationViewer({
     );
   }, [shapes, optionsKey, imageVersion]);
 
+  // Applied to each new image and when the level changes. A resize refits
+  // the image instead. Falsy levels (undefined, 0, NaN) are ignored, as in v1.
   useEffect(() => {
-    if (customZoomLevel === undefined) {
+    if (
+      customZoomLevel === undefined ||
+      customZoomLevel === 0 ||
+      Number.isNaN(customZoomLevel)
+    ) {
       return;
     }
     handleZoomScale(
@@ -326,7 +336,7 @@ export default function AnnotationViewer({
       customZoomLevel,
       imageBoundingBoxObject.current,
     );
-  }, [customZoomLevel, imageVersion]);
+  }, [customZoomLevel, loadedImageVersion]);
 
   useEffect(() => {
     const stage = stageObject.current;
