@@ -64,15 +64,19 @@ export default function AnnotationLens({
     options: AnnotationLensOptions;
     imageVersion: number;
   } | null>(null);
-  const imageDataObject = useRef<ImageData>({
+  // Built once by the useState initialisers: useRef(new ...) would build
+  // and drop a set on every render.
+  const [initialImageData] = useState<ImageData>(() => ({
     element: new Image(),
     shape: new Konva.Image({ image: new Image() }),
-  });
+  }));
+  const imageDataObject = useRef(initialImageData);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const layersObject = useRef({
+  const [initialLayers] = useState(() => ({
     shapes: new Konva.Layer({ id: KonvaRefs.ShapesLayer, listening: false }),
     image: new Konva.Layer({ listening: false }),
-  });
+  }));
+  const layersObject = useRef(initialLayers);
   const stageObject = useRef<Konva.Stage | null>(null);
   const imageBoundingBoxObject = useRef<ImageBoundingBox | null>(null);
   const [imageVersion, setImageVersion] = useState(0);

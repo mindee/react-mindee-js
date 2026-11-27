@@ -101,15 +101,20 @@ export default function AnnotationViewer({
   };
   const isSelectionActiveRef = useRef(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const selectionRectObject = useRef(createSelectionRect(options));
-  const imageDataObject = useRef<ImageData>({
+  // Built once by the useState initialisers: useRef(new ...) would build
+  // and drop a set on every render.
+  const [initialSelectionRect] = useState(() => createSelectionRect(options));
+  const selectionRectObject = useRef(initialSelectionRect);
+  const [initialImageData] = useState<ImageData>(() => ({
     element: new Image(),
     shape: new Konva.Image({ image: new Image() }),
-  });
-  const layersObject = useRef({
+  }));
+  const imageDataObject = useRef(initialImageData);
+  const [initialLayers] = useState(() => ({
     shapes: new Konva.Layer({ id: KonvaRefs.ShapesLayer }),
     image: new Konva.Layer({ listening: false }),
-  });
+  }));
+  const layersObject = useRef(initialLayers);
   const stageObject = useRef<Konva.Stage | null>(null);
   const imageBoundingBoxObject = useRef<ImageBoundingBox | null>(null);
   // True from an image change until the new image loads (stays true if it fails).
