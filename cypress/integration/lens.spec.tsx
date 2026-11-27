@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import dummyImageHEIC from 'cypress/assets/demo.heic';
 import dummyImage from 'cypress/assets/demo.jpg';
 import { dummyShapes } from 'cypress/assets/shapes';
 import type { Stage } from 'konva/lib/Stage';
@@ -167,6 +168,72 @@ describe('built library AnnotationLens', () => {
       cy.wrap(null).then(() => {
         expect(stage?.find('Line')).to.have.length(0);
       });
+    });
+  });
+
+  it('falls back to a plain image load when the image cannot be fetched', () => {
+    // Only the fetch fails, as for a cross-origin URL without CORS headers:
+    // the browser can still load the URL as an image.
+    cy.intercept('GET', '/no-cors-image.jpg', (req) => {
+      if (req.resourceType === 'fetch') {
+        req.destroy();
+        return;
+      }
+      req.url = new URL(dummyImage, req.url).href;
+    });
+    loadDist().then((lib) => {
+      let stage: Stage | undefined;
+      cy.mount(
+        <lib.AnnotationLens
+          id={containerId}
+          data={{ image: '/no-cors-image.jpg', shapes: dummyShapes }}
+          style={CONTAINER_STYLE}
+          getStage={(value) => {
+            stage = value;
+          }}
+        />,
+      );
+      cy.wrap(null).should(() => {
+        expect(stage?.find('Line')).to.have.length(dummyShapes.length);
+        const image = stage?.findOne('Image')?.getAttr('image') as
+          HTMLImageElement | undefined;
+        expect(image?.src).to.contain('/no-cors-image.jpg');
+      });
+    });
+  });
+
+  it('shares one fetch and one HEIC conversion with a viewer on the same image', () => {
+    cy.intercept('GET', '/shared-image.heic', (req) => {
+      req.url = new URL(dummyImageHEIC, req.url).href;
+    }).as('sharedImage');
+    loadDist().then((lib) => {
+      const stages: { viewer?: Stage; lens?: Stage } = {};
+      const data = { image: '/shared-image.heic', shapes: dummyShapes };
+      cy.mount(
+        <>
+          <lib.AnnotationViewer
+            id="sharedViewer"
+            data={data}
+            style={CONTAINER_STYLE}
+            getStage={(value) => {
+              stages.viewer = value;
+            }}
+          />
+          <lib.AnnotationLens
+            id={containerId}
+            data={data}
+            style={CONTAINER_STYLE}
+            getStage={(value) => {
+              stages.lens = value;
+            }}
+          />
+        </>,
+      );
+      cy.wrap(null, { timeout: 10000 }).should(() => {
+        expect(stages.viewer?.find('Line')).to.have.length(dummyShapes.length);
+        expect(stages.lens?.find('Line')).to.have.length(dummyShapes.length);
+      });
+      cy.get('@sharedImage.all').should('have.length', 1);
     });
   });
 });

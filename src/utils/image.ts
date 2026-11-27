@@ -40,22 +40,94 @@ const HEIF_MIME_TYPES = new Set([
   'image/heif-sequence',
 ]);
 
+const TIFF_MIME_TYPE = 'image/tiff';
+
+/**
+ * Prepared images by source URL, shared by every viewer and lens so that the
+ * same image is fetched and converted once. Kept small: a converted HEIC or
+ * TIFF image is a full JPEG data URL.
+ */
+const PREPARED_IMAGES_MAX_SIZE = 10;
+const preparedImages = new Map<string, Promise<string | undefined>>();
+
+/**
+ * Converts the formats browsers can't display (HEIC, TIFF) to a JPEG data
+ * URL and returns any other image untouched. When the image can't be fetched
+ * (e.g. a cross-origin URL without CORS headers), it is returned untouched
+ * too, so that the browser loads it as a plain image.
+ */
 export const prepareImage = async (image: string): Promise<string> => {
-  const blob = await urlToBlob(image);
+  // A data URL carries its type: no need to read it to know it is displayable.
+  const dataURIType = /^data:([^;,]*)/i.exec(image)?.[1]?.toLowerCase();
+  if (
+    dataURIType !== undefined &&
+    !HEIF_MIME_TYPES.has(dataURIType) &&
+    dataURIType !== TIFF_MIME_TYPE
+  ) {
+    return image;
+  }
+  let prepared = preparedImages.get(image);
+  if (prepared === undefined) {
+    prepared = fetchAndConvertImage(image);
+    const entry = prepared;
+    const evict = (): void => {
+      if (preparedImages.get(image) === entry) {
+        preparedImages.delete(image);
+      }
+    };
+    // Don't keep failures: a later call retries.
+    void entry.then((result) => {
+      if (result === undefined) {
+        evict();
+      }
+    }, evict);
+  } else {
+    // Move it last: the first entry is the least recently used one.
+    preparedImages.delete(image);
+  }
+  preparedImages.set(image, prepared);
+  const oldest = preparedImages.keys().next().value;
+  if (preparedImages.size > PREPARED_IMAGES_MAX_SIZE && oldest !== undefined) {
+    preparedImages.delete(oldest);
+  }
+  return (await prepared) ?? image;
+};
+
+/**
+ * Resolves to `undefined` when the image can't be fetched.
+ */
+const fetchAndConvertImage = async (
+  image: string,
+): Promise<string | undefined> => {
+  let blob: Blob;
+  try {
+    blob = await urlToBlob(image);
+  } catch {
+    return undefined;
+  }
   if (HEIF_MIME_TYPES.has(blob.type)) {
     return await heicToJpg(blob);
   }
-  if (blob.type === 'image/tiff') {
+  if (blob.type === TIFF_MIME_TYPE) {
     return await tiffToJpg(blob);
   }
   return image;
 };
 
-export const urlToBlob = async (url: string): Promise<Blob> =>
-  await fetch(url, {
+export const urlToBlob = async (url: string): Promise<Blob> => {
+  // Revalidate rather than reuse a cached response: one stored by a plain
+  // <img> load of the same URL may lack the CORS headers this fetch needs.
+  const response = await fetch(url, {
     method: 'GET',
     cache: 'no-cache',
-  }).then(async (r) => await r.blob());
+  });
+  if (!response.ok) {
+    throw new Error(
+      `Could not fetch the image (HTTP ${String(response.status)})`,
+    );
+  }
+  return await response.blob();
+};
 
 export const tiffToJpg = async (blob: Blob): Promise<string> => {
   const arrayBuffer = await blob.arrayBuffer();

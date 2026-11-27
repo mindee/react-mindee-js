@@ -37,6 +37,28 @@ describe('image', () => {
         expect(prepared).to.equal(url);
       });
     });
+
+    it('retries an image whose conversion failed', () => {
+      cy.intercept('GET', '/flaky-image.heic', (req) => {
+        req.url = new URL(demoHeic, req.url).href;
+      });
+      // Most recent intercept first: only the first request gets a bad body.
+      cy.intercept(
+        { method: 'GET', url: '/flaky-image.heic', times: 1 },
+        { headers: { 'content-type': 'image/heic' }, body: 'not a HEIC image' },
+      );
+      cy.then(
+        async () =>
+          await prepareImage('/flaky-image.heic').then(
+            () => 'resolved',
+            () => 'rejected',
+          ),
+      ).should('equal', 'rejected');
+      cy.then(async () => await prepareImage('/flaky-image.heic')).should(
+        'match',
+        /^data:image\/jpeg;base64,/,
+      );
+    });
   });
 
   describe('computeImageBoundingBox', () => {
