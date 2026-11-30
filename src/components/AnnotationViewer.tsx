@@ -1,15 +1,21 @@
-import React, { useEffect, useRef } from 'react'
+import React, {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react'
 import Konva from 'konva'
-import { KonvaEventObject } from 'konva/lib/Node'
-import { v4 as uuidv4 } from 'uuid'
 
 import {
   DEFAULT_ANNOTATION_VIEWER_OPTIONS,
   DEFAULT_DATA,
   DEFAULT_STYLE,
-  KONVA_REFS,
+  KonvaRefs,
 } from '@/common/constants'
-import {
+import type {
+  AnnotationShape,
+  AnnotationViewerOptions,
   AnnotationViewerProps,
   ImageBoundingBox,
   ImageData,
@@ -22,6 +28,7 @@ import {
   setStageBasedImagePosition,
 } from '@/utils/image'
 import { clearLayers } from '@/utils/layer'
+import { areOptionsEqual, isSameOptionValue } from '@/utils/options'
 import { rotateImage } from '@/utils/orientation'
 import {
   createSelectionRect,
@@ -30,10 +37,50 @@ import {
   onSelectionStart,
 } from '@/utils/selection'
 import useMultiSelection from '@/utils/useMultiSelection'
-import { handleStageZoom, handleZoomScale } from '@/utils/zoom'
+import { getZoomScale, handleStageZoom, handleZoomScale } from '@/utils/zoom'
+
+const OPTION_CALLBACKS = ['onClick', 'onMouseEnter', 'onMouseLeave']
+
+type ShapeCallbacks = Pick<
+  AnnotationViewerProps,
+  | 'getPointerPosition'
+  | 'getStage'
+  | 'onShapeClick'
+  | 'onShapeMouseEnter'
+  | 'onShapeMouseLeave'
+  | 'onShapeMultiSelect'
+>
+
+const drawViewerShapes = (
+  shapesLayer: Konva.Layer,
+  shapes: AnnotationShape[] | undefined,
+  imageBoundingBox: ImageBoundingBox | null,
+  options: AnnotationViewerOptions,
+  selectionRect: Konva.Rect,
+  callbacks: ShapeCallbacks,
+): void => {
+  shapesLayer.destroyChildren()
+  if (options.enableSelection === true) {
+    shapesLayer.add(selectionRect)
+  }
+  if (!shapes) {
+    return
+  }
+  mapShapesToPolygons(
+    shapesLayer,
+    shapes,
+    true,
+    imageBoundingBox,
+    options,
+    callbacks.onShapeClick,
+    callbacks.onShapeMouseEnter,
+    callbacks.onShapeMouseLeave,
+  )
+  shapesLayer.batchDraw()
+}
 
 export default function AnnotationViewer({
-  id: containerId = uuidv4(),
+  id,
   getPointerPosition,
   onShapeMouseEnter,
   onShapeMultiSelect,
@@ -45,215 +92,302 @@ export default function AnnotationViewer({
   onShapeClick,
   options: customOptions = {},
   data = DEFAULT_DATA,
-}: AnnotationViewerProps) {
-  const options = {
+}: AnnotationViewerProps): ReactElement {
+  const generatedId = useId()
+  const containerId = id ?? generatedId
+  const options: AnnotationViewerOptions = {
     ...DEFAULT_ANNOTATION_VIEWER_OPTIONS,
     ...customOptions,
   }
-  const annotationData = useRef(DEFAULT_DATA)
   const isSelectionActiveRef = useRef(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const selectionRectObject = useRef(createSelectionRect(options))
-  const imageDataObject = useRef<ImageData>({
+  // Built once by the useState initialisers: useRef(new ...) would build
+  // and drop a set on every render.
+  const [initialSelectionRect] = useState(() => createSelectionRect(options))
+  const selectionRectObject = useRef(initialSelectionRect)
+  const [initialImageData] = useState<ImageData>(() => ({
     element: new Image(),
     shape: new Konva.Image({ image: new Image() }),
-  })
-  const layersObject = useRef({
-    shapes: new Konva.Layer({ id: KONVA_REFS.shapesLayer }),
+  }))
+  const imageDataObject = useRef(initialImageData)
+  const [initialLayers] = useState(() => ({
+    shapes: new Konva.Layer({ id: KonvaRefs.ShapesLayer }),
     image: new Konva.Layer({ listening: false }),
-  })
+  }))
+  const layersObject = useRef(initialLayers)
   const stageObject = useRef<Konva.Stage | null>(null)
   const imageBoundingBoxObject = useRef<ImageBoundingBox | null>(null)
+  // True from an image change until the new image loads (stays true if it fails).
+  const isImagePendingRef = useRef(false)
+  // Bumped whenever the image is fitted (new image or resize).
+  const [imageVersion, setImageVersion] = useState(0)
+  // Bumped only when a new image has loaded, not on resize.
+  const [loadedImageVersion, setLoadedImageVersion] = useState(0)
 
-  useMultiSelection({ stage: stageObject.current, isSelectionActiveRef })
-
+  const optionsRef = useRef(options)
+  const drawnRef = useRef<{
+    shapes: AnnotationShape[] | undefined
+    options: AnnotationViewerOptions
+    imageVersion: number
+  } | null>(null)
+  const callbacksRef = useRef<ShapeCallbacks>({})
   useEffect(() => {
-    initCanvas()
-  }, [])
-
-  useEffect(() => {
-    window.addEventListener('resize', resizeImage)
-    return () => {
-      window.removeEventListener('resize', resizeImage)
-    }
-  }, [data])
-
-  useEffect(() => {
-    if (
-      customStagePosition &&
-      stageObject.current &&
-      imageBoundingBoxObject.current
-    ) {
-      const stageX = stageObject.current.x()
-      const stageY = stageObject.current.y()
-      const zoomScale = stageObject.current.getAttr('zoomScale')
-      const newPosition = {
-        x: stageX + customStagePosition.x * zoomScale,
-        y: stageY + customStagePosition.y * zoomScale,
-      }
-      setStageBasedImagePosition({
-        imageBoundingBox: imageBoundingBoxObject.current,
-        stage: stageObject.current,
-        newPosition,
-      })
-    }
-  }, [customStagePosition])
-
-  const applyCustomZoomLevel = () => {
-    if (!customZoomLevel) return
-
-    handleZoomScale(
-      stageObject.current,
-      customZoomLevel,
-      imageBoundingBoxObject.current,
-    )
-  }
-
-  useEffect(() => applyCustomZoomLevel(), [customZoomLevel])
-
-  useEffect(() => {
-    // if image is null or undefined, we should clear everything and wait for the next state change
-    if (!data.image) {
-      clearLayers(layersObject.current)
-      imageDataObject.current.element = new Image()
-      imageDataObject.current.shape.image(imageDataObject.current.element)
-      annotationData.current = data
-      return
-    }
-    if (
-      annotationData.current.image !== data.image ||
-      data.orientation !== annotationData.current.orientation
-    ) {
-      annotationData.current = data
-      loadImage()
-    } else {
-      annotationData.current = data
-      drawShapes()
-    }
-  }, [data])
-
-  const initCanvas = () => {
-    stageObject.current = new Konva.Stage({
-      container: containerId,
-    })
-    getStage?.(stageObject.current)
-    stageObject.current.add(
-      layersObject.current.image,
-      layersObject.current.shapes,
-    )
-    stageObject.current.on('wheel', onZoom)
-    layersObject.current.image.add(imageDataObject.current.shape)
-    getPointerPosition &&
-      stageObject.current.on('mousemove', () => {
-        const mousePointTo = getMousePosition(
-          stageObject.current,
-          imageBoundingBoxObject.current,
-        )
-        mousePointTo && getPointerPosition(mousePointTo)
-      })
-    if (options.enableSelection) {
-      layersObject.current.shapes.add(selectionRectObject.current)
-      stageObject.current.on('mousedown touchstart', (event) =>
-        onSelectionStart(
-          event,
-          layersObject.current.shapes,
-          selectionRectObject.current,
-          isSelectionActiveRef.current,
-        ),
-      )
-      stageObject.current.on('mousemove touchmove', () =>
-        onSelectionMove(
-          layersObject.current.shapes,
-          selectionRectObject.current,
-        ),
-      )
-      stageObject.current.on('mouseup touchend', () =>
-        onSelectionEnd(
-          layersObject.current.shapes,
-          selectionRectObject.current,
-          onShapeMultiSelect,
-        ),
-      )
-
-      stageObject.current.on('dragstart', () => {
-        if (stageObject.current?.container()) {
-          stageObject.current.container().style.cursor = 'grabbing'
-        }
-      })
-      stageObject.current.on('dragend', () => {
-        if (stageObject.current?.container()) {
-          stageObject.current.container().style.cursor = 'pointer'
-        }
-      })
-    }
-  }
-
-  const loadImage = async () => {
-    annotationData.current.image = await prepareImage(
-      annotationData.current.image!,
-    )
-    imageDataObject.current.element.onload = () => {
-      imageDataObject.current.shape.image(imageDataObject.current.element)
-      resizeImage()
-      applyCustomZoomLevel()
-    }
-
-    if (annotationData.current.orientation) {
-      try {
-        const image = await rotateImage(annotationData.current)
-
-        imageDataObject.current.element.src = image
-      } catch (error) {
-        console.error(error)
-      }
-    } else {
-      imageDataObject.current.element.src = annotationData.current.image!
-    }
-  }
-
-  const drawShapes = () => {
-    layersObject.current.shapes.destroyChildren()
-    if (options.enableSelection) {
-      layersObject.current.shapes.add(selectionRectObject.current)
-    }
-    if (!annotationData.current.shapes) {
-      return
-    }
-
-    mapShapesToPolygons(
-      layersObject.current.shapes,
-      annotationData.current.shapes,
-      true,
-      imageBoundingBoxObject.current,
-      options,
+    optionsRef.current = options
+    callbacksRef.current = {
+      getPointerPosition,
+      getStage,
       onShapeClick,
       onShapeMouseEnter,
       onShapeMouseLeave,
-    )
-    layersObject.current.shapes.batchDraw()
-  }
+      onShapeMultiSelect,
+    }
+  })
 
-  const resizeImage = () => {
+  useMultiSelection({
+    stageRef: stageObject,
+    isSelectionActiveRef,
+    isEnabled: options.enableSelection === true,
+  })
+
+  const fitImageToContainer = (): void => {
     const imageBoundingBox = handleResizeImage(
       stageObject.current,
       containerRef.current,
       imageDataObject.current,
     )
-    if (imageBoundingBox) {
-      imageBoundingBoxObject.current = imageBoundingBox
-      layersObject.current.image.batchDraw()
-      drawShapes()
+    if (!imageBoundingBox) {
+      return
     }
+    layersObject.current.image.batchDraw()
+    if (isImagePendingRef.current) {
+      // The box is the previous image's: keep the shapes off it.
+      return
+    }
+    imageBoundingBoxObject.current = imageBoundingBox
+    setImageVersion((v) => v + 1)
   }
 
-  const onZoom = (event: KonvaEventObject<WheelEvent>) => {
-    handleStageZoom(
-      stageObject.current,
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) {
+      return
+    }
+    const stage = new Konva.Stage({ container })
+    const layers = layersObject.current
+    stageObject.current = stage
+    stage.add(layers.image, layers.shapes)
+    layers.image.add(imageDataObject.current.shape)
+    callbacksRef.current.getStage?.(stage)
+
+    stage.on('wheel', (event) => {
+      handleStageZoom(
+        stage,
+        imageBoundingBoxObject.current,
+        event,
+        optionsRef.current,
+      )
+    })
+    stage.on('mousemove', () => {
+      const { getPointerPosition: getPointerPosCallback } = callbacksRef.current
+      if (!getPointerPosCallback) {
+        return
+      }
+      const mousePointTo = getMousePosition(
+        stage,
+        imageBoundingBoxObject.current,
+      )
+      if (mousePointTo) {
+        getPointerPosCallback(mousePointTo)
+      }
+    })
+    stage.on('mousedown touchstart', (event) => {
+      if (optionsRef.current.enableSelection !== true) {
+        return
+      }
+      onSelectionStart(
+        event,
+        layers.shapes,
+        selectionRectObject.current,
+        isSelectionActiveRef.current,
+      )
+    })
+    stage.on('mousemove touchmove', () => {
+      if (optionsRef.current.enableSelection !== true) {
+        return
+      }
+      onSelectionMove(layers.shapes, selectionRectObject.current)
+    })
+    stage.on('mouseup touchend', () => {
+      if (optionsRef.current.enableSelection !== true) {
+        return
+      }
+      onSelectionEnd(
+        layers.shapes,
+        selectionRectObject.current,
+        callbacksRef.current.onShapeMultiSelect,
+      )
+    })
+    stage.on('dragstart', () => {
+      if (optionsRef.current.enableSelection !== true) {
+        return
+      }
+      stage.container().style.cursor = 'grabbing'
+    })
+    stage.on('dragend', () => {
+      if (optionsRef.current.enableSelection !== true) {
+        return
+      }
+      stage.container().style.cursor = 'pointer'
+    })
+
+    return () => {
+      stage.destroy()
+      stageObject.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    window.addEventListener('resize', fitImageToContainer)
+    return () => {
+      window.removeEventListener('resize', fitImageToContainer)
+    }
+  }, [])
+
+  const { image, orientation, shapes } = data
+
+  useEffect(() => {
+    if (image === undefined || image === null || image === '') {
+      clearLayers(layersObject.current)
+      imageDataObject.current.element = new Image()
+      imageDataObject.current.shape.image(imageDataObject.current.element)
+      imageBoundingBoxObject.current = null
+      isImagePendingRef.current = false
+      return
+    }
+    // Shapes belong to the new image: don't draw them over the previous one
+    // while it loads. The image version bump on load redraws them.
+    clearLayers(layersObject.current)
+    imageBoundingBoxObject.current = null
+    isImagePendingRef.current = true
+    const controller = new AbortController()
+    const { signal } = controller
+    void (async () => {
+      try {
+        const prepared = await prepareImage(image)
+        signal.throwIfAborted()
+        const src = await rotateImage(prepared, orientation)
+        signal.throwIfAborted()
+        const element = new Image()
+        element.onload = () => {
+          if (signal.aborted) {
+            return
+          }
+          imageDataObject.current.element = element
+          imageDataObject.current.shape.image(element)
+          isImagePendingRef.current = false
+          fitImageToContainer()
+          setLoadedImageVersion((v) => v + 1)
+        }
+        element.onerror = () => {
+          if (!signal.aborted) {
+            console.error('AnnotationViewer : the image could not be loaded')
+          }
+        }
+        element.src = src
+      } catch (error) {
+        if (!signal.aborted) {
+          console.error(error)
+        }
+      }
+    })()
+    return (): void => {
+      controller.abort()
+    }
+  }, [image, orientation])
+
+  // Runs after every render: `options` is a new object each time, so redraw
+  // only when what it draws changed. Callbacks are read through optionsRef.
+  useEffect(() => {
+    const drawn = drawnRef.current
+    if (
+      drawn !== null &&
+      drawn.shapes === shapes &&
+      drawn.imageVersion === imageVersion &&
+      areOptionsEqual(drawn.options, options, OPTION_CALLBACKS)
+    ) {
+      return
+    }
+    if (
+      drawn !== null &&
+      !isSameOptionValue(
+        drawn.options.selectionRectConfig,
+        options.selectionRectConfig,
+      )
+    ) {
+      // Rebuild from the defaults: setAttrs would keep the keys a consumer removed.
+      selectionRectObject.current.destroy()
+      selectionRectObject.current = createSelectionRect(options)
+    }
+    drawnRef.current = { shapes, options, imageVersion }
+    drawViewerShapes(
+      layersObject.current.shapes,
+      shapes,
       imageBoundingBoxObject.current,
-      event,
-      options,
+      {
+        ...options,
+        onClick: (polygon) => optionsRef.current.onClick?.(polygon),
+        onMouseEnter: (polygon) => {
+          optionsRef.current.onMouseEnter?.(polygon)
+        },
+        onMouseLeave: (polygon) => {
+          optionsRef.current.onMouseLeave?.(polygon)
+        },
+      },
+      selectionRectObject.current,
+      {
+        onShapeClick: (shape) => callbacksRef.current.onShapeClick?.(shape),
+        onShapeMouseEnter: (shape) =>
+          callbacksRef.current.onShapeMouseEnter?.(shape),
+        onShapeMouseLeave: (shape) =>
+          callbacksRef.current.onShapeMouseLeave?.(shape),
+      },
     )
-  }
+  })
+
+  // Applied to each new image and when the level changes. A resize refits
+  // the image instead. Falsy levels (undefined, 0, NaN) are ignored, as in v1.
+  useEffect(() => {
+    if (
+      customZoomLevel === undefined ||
+      customZoomLevel === 0 ||
+      Number.isNaN(customZoomLevel)
+    ) {
+      return
+    }
+    handleZoomScale(
+      stageObject.current,
+      customZoomLevel,
+      imageBoundingBoxObject.current,
+    )
+  }, [customZoomLevel, loadedImageVersion])
+
+  useEffect(() => {
+    const stage = stageObject.current
+    const imageBoundingBox = imageBoundingBoxObject.current
+    if (!customStagePosition || !stage || !imageBoundingBox) {
+      return
+    }
+    const zoomScale = getZoomScale(stage)
+    setStageBasedImagePosition({
+      imageBoundingBox,
+      stage,
+      newPosition: {
+        x: stage.x() + customStagePosition.x * zoomScale,
+        y: stage.y() + customStagePosition.y * zoomScale,
+      },
+    })
+  }, [customStagePosition])
+
   return (
     <div
       style={{ ...DEFAULT_STYLE, ...style }}

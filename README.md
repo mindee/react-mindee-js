@@ -29,14 +29,16 @@ The React SDK is compatible with `React 18` and `React 19`, and requires `Node.j
 
 The easiest way to use react-select is to install it from npm and build it into your app with Webpack.
 
+`konva` is a peer dependency, like `react`: install it alongside the SDK.
+
 ```bash
-npm install --save react-mindee-js
+npm install --save react-mindee-js konva@^10
 ```
 
 or using yarn
 
 ```
-yarn add react-mindee-js
+yarn add react-mindee-js konva@^10
 ```
 
 ## Usage
@@ -45,9 +47,8 @@ You only need an image and a list of shapes to get started.
 
 ```jsx
 import React from 'react'
-import { AnnotationViewer } from 'react-mindee-js'
-
 import dummyImage from 'path-to-your/file.jpg'
+import { AnnotationViewer } from 'react-mindee-js'
 
 const dummyShapes = [
   {
@@ -92,6 +93,74 @@ function App() {
 - **`style`** : style object to change container css properties
 - **`className`** : apply a className to the control
 
+## PDF documents
+
+PDF pages are rendered in the browser with [pdf.js](https://mozilla.github.io/pdf.js/) (the first time a PDF is processed, it's loaded lazily in a Web Worker).
+Pages are rendered by batch to accommodate very large documents.
+
+### `usePDFDocument` hook
+
+The simplest way to display a PDF in a React component:
+
+```jsx
+import { useState } from 'react'
+import { AnnotationViewer, usePDFDocument } from 'react-mindee-js'
+
+function Document({ file }) {
+  const { status, numPages, pages, loading, loadPage, error } = usePDFDocument(
+    file,
+    { prefetch: 5, batch: 3 },
+  )
+  const [current, setCurrent] = useState(0)
+
+  if (status === 'error') return <p>{error.message}</p>
+  if (status !== 'ready') return <p>Opening…</p>
+
+  return (
+    <>
+      <nav>
+        {pages.map((image, index) => (
+          <button
+            key={index}
+            onClick={() => {
+              setCurrent(index)
+              loadPage(index)
+            }}
+          >
+            {loading.has(index) ? '…' : index + 1}
+          </button>
+        ))}
+      </nav>
+      {pages[current] && (
+        <AnnotationViewer data={{ image: pages[current], shapes: [] }} />
+      )}
+    </>
+  )
+}
+```
+
+### `openPDF` (framework-agnostic)
+
+For custom scheduling, use the handle directly. Page numbers are **1-based**, like pdf.js.
+
+```js
+import { openPDF } from 'react-mindee-js'
+
+const doc = await openPDF(file, { maxPages: 100 })
+doc.numPages // 5
+
+const first = await doc.getPage(1, { priority: 'high' }) // blob: URL
+for await (const { pageNumber, image } of doc.getPages(2, 4)) {
+  // inclusive range, yielded as soon as each page is ready
+}
+
+await doc.destroy() // revokes every blob: URL handed out by this handle
+```
+
+### `getPDFPageCount` / `getImagesFromPDF`
+
+`getPDFPageCount(source)` returns the page count without rendering. `getImagesFromPDF` still works but is **deprecated**: it renders and holds every page in memory at once. Prefer `usePDFDocument` or `openPDF`.
+
 ## Browser support
 
 React mindee supports all recent browsers and works where React works. However, you may need check the [SSR](/docs/ssr) section.
@@ -101,7 +170,7 @@ React mindee supports all recent browsers and works where React works. However, 
 Feel free to use github to submit issues, pull requests or general feedback.
 You can also visit [our website](https://mindee.com) or drop us an [email](mailto:contact@mindee.com).
 
-Please read our [Contributing section](https://github.com/mindee/react-mindee-js/blob/master/CONTRIBUTING.md) before contributing.
+Please read our [Contributing section](https://github.com/mindee/react-mindee-js/blob/main/CONTRIBUTING.md) before contributing.
 
 ## License
 

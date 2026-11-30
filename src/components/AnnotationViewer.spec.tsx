@@ -3,17 +3,19 @@ import anotherDummyImage from 'cypress/assets/another-demo.jpg'
 import dummyImageHEIC from 'cypress/assets/demo.heic'
 import dummyImage from 'cypress/assets/demo.jpg'
 import dummyImageTIFF from 'cypress/assets/demo.tiff'
+import { dummyShapes } from 'cypress/assets/shapes'
+import Konva from 'konva'
 
-import { AnnotationData, AnnotationShape } from '@/common/types'
+import { KonvaRefs } from '@/common/constants'
+import type { AnnotationData } from '@/common/types'
 
-import { dummyShapes } from '../../cypress/assets/shapes'
 import AnnotationViewer from './AnnotationViewer'
 
 const dummyImageURL =
   'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0b/ReceiptSwiss.jpg/1280px-ReceiptSwiss.jpg'
 
-const containerHeight = 800
-const containerWidth = 700
+const CONTAINER_HEIGHT = 800
+const CONTAINER_WIDTH = 700
 const containerId = 'annotationViewer'
 export const AnnotationViewerStateTester = ({
   containerHeight,
@@ -86,10 +88,9 @@ describe('AnnotationViewer', () => {
   it('shows an JPG image in the canvas', () => {
     cy.mount(
       <AnnotationViewer
-        onShapeClick={console.log}
         id={containerId}
         data={{ image: dummyImage, shapes: dummyShapes }}
-        style={{ height: containerHeight, width: containerWidth }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
       />,
     )
     cy.get(`#${containerId}`).should('be.visible')
@@ -99,18 +100,17 @@ describe('AnnotationViewer', () => {
       .each(($canvas) => {
         const canvasWidth = $canvas.width()
         const canvasHeight = $canvas.height()
-        cy.wrap(canvasWidth).should('equal', containerWidth)
-        cy.wrap(canvasHeight).should('equal', containerHeight)
+        cy.wrap(canvasWidth).should('equal', CONTAINER_WIDTH)
+        cy.wrap(canvasHeight).should('equal', CONTAINER_HEIGHT)
       })
     cy.get(`#${containerId}`).matchImageSnapshot('jpg.file')
   })
   it('shows a TIFF image in the canvas', () => {
     cy.mount(
       <AnnotationViewer
-        onShapeClick={console.log}
         id={containerId}
         data={{ image: dummyImageTIFF, shapes: dummyShapes }}
-        style={{ height: containerHeight, width: containerWidth }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
       />,
     )
     cy.get(`#${containerId}`).should('be.visible')
@@ -120,18 +120,17 @@ describe('AnnotationViewer', () => {
       .each(($canvas) => {
         const canvasWidth = $canvas.width()
         const canvasHeight = $canvas.height()
-        cy.wrap(canvasWidth).should('equal', containerWidth)
-        cy.wrap(canvasHeight).should('equal', containerHeight)
+        cy.wrap(canvasWidth).should('equal', CONTAINER_WIDTH)
+        cy.wrap(canvasHeight).should('equal', CONTAINER_HEIGHT)
       })
     cy.get(`#${containerId}`).matchImageSnapshot('tiff.file')
   })
   it('shows a HEIC image in the canvas', () => {
     cy.mount(
       <AnnotationViewer
-        onShapeClick={console.log}
         id={containerId}
         data={{ image: dummyImageHEIC, shapes: dummyShapes }}
-        style={{ height: containerHeight, width: containerWidth }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
       />,
     )
     cy.get(`#${containerId}`).should('be.visible')
@@ -141,8 +140,8 @@ describe('AnnotationViewer', () => {
       .each(($canvas) => {
         const canvasWidth = $canvas.width()
         const canvasHeight = $canvas.height()
-        cy.wrap(canvasWidth).should('equal', containerWidth)
-        cy.wrap(canvasHeight).should('equal', containerHeight)
+        cy.wrap(canvasWidth).should('equal', CONTAINER_WIDTH)
+        cy.wrap(canvasHeight).should('equal', CONTAINER_HEIGHT)
       })
     cy.get(`#${containerId}`).matchImageSnapshot('heic.file')
   })
@@ -150,10 +149,9 @@ describe('AnnotationViewer', () => {
   it('shows a remote image in the canvas', () => {
     cy.mount(
       <AnnotationViewer
-        onShapeClick={console.log}
         id={containerId}
         data={{ image: dummyImageURL, shapes: dummyShapes }}
-        style={{ height: containerHeight, width: containerWidth }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
       />,
     )
     cy.get(`#${containerId}`).should('be.visible')
@@ -163,8 +161,8 @@ describe('AnnotationViewer', () => {
       .each(($canvas) => {
         const canvasWidth = $canvas.width()
         const canvasHeight = $canvas.height()
-        cy.wrap(canvasWidth).should('equal', containerWidth)
-        cy.wrap(canvasHeight).should('equal', containerHeight)
+        cy.wrap(canvasWidth).should('equal', CONTAINER_WIDTH)
+        cy.wrap(canvasHeight).should('equal', CONTAINER_HEIGHT)
       })
     cy.get(`#${containerId}`).matchImageSnapshot('remote.file')
   })
@@ -174,7 +172,7 @@ describe('AnnotationViewer', () => {
       <AnnotationViewer
         id={containerId}
         data={{ image: dummyImage, shapes: dummyShapes }}
-        style={{ height: containerHeight, width: containerWidth }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
       />,
     )
     cy.wait(1000)
@@ -193,75 +191,37 @@ describe('AnnotationViewer', () => {
   })
 
   it('handle events correctly', () => {
-    const events = {
-      onShapeClick: (shape: AnnotationShape) => {
-        console.log(shape)
-      },
-      onShapeMouseEnter: (shape: AnnotationShape) => {
-        console.log(shape)
-      },
-      onShapeMouseLeave: (shape: AnnotationShape) => {
-        console.log(shape)
-      },
-    }
-    const clickSpy = cy.spy(events, 'onShapeClick').withArgs(dummyShapes[1])
-    const mouseEnterSpy = cy
-      .spy(events, 'onShapeMouseEnter')
-      .withArgs(dummyShapes[1])
-    const mouseLeaveSpy = cy
-      .spy(events, 'onShapeMouseLeave')
-      .withArgs(dummyShapes[1])
-
+    const onShapeClick = cy.spy().as('onShapeClick')
+    const onShapeMouseEnter = cy.spy().as('onShapeMouseEnter')
+    const onShapeMouseLeave = cy.spy().as('onShapeMouseLeave')
     cy.mount(
       <AnnotationViewer
         id={containerId}
         data={{ image: dummyImage, shapes: dummyShapes }}
-        style={{ height: containerHeight, width: containerWidth }}
-        {...events}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
+        onShapeClick={onShapeClick}
+        onShapeMouseEnter={onShapeMouseEnter}
+        onShapeMouseLeave={onShapeMouseLeave}
       />,
-      {
-        log: true,
-      },
     )
     cy.wait(1000)
-    cy.get(`#${containerId}`)
-      .click(350, 50)
-      .then(($container) => {
-        cy.wait(200)
-        cy.wrap($container).matchImageSnapshot('shapeClicked')
-        expect(clickSpy).to.be.calledOnce
-      })
 
-    it('should handle click event', () => {
-      cy.get(`#${containerId}`)
-        .click(350, 50)
-        .then(($container) => {
-          cy.wait(200)
-          cy.wrap($container).matchImageSnapshot('shapeClicked')
-          expect(clickSpy).to.be.calledOnce
-        })
-    })
-    it('should handle mouse enter event', () => {
-      cy.get(`#${containerId}`)
-        .trigger('mouseenter', {
-          clientX: 350,
-          clientY: 50,
-        })
-        .then(($container) => {
-          cy.wait(200)
-          cy.wrap($container).matchImageSnapshot('shapeMouseEnter')
-          expect(mouseEnterSpy).to.be.calledOnce
-        })
-    })
-    it('should handle mouse leave event', () => {
-      cy.get(`#${containerId}`)
-        .trigger('mouseleave', 350, 50)
-        .then(($container) => {
-          cy.wait(200)
-          cy.wrap($container).matchImageSnapshot('shapeMouseLeave')
-          expect(mouseLeaveSpy).to.be.calledOnce
-        })
-    })
+    cy.get(`#${containerId} .konvajs-content`).trigger('mousemove', 350, 50)
+    cy.get('@onShapeMouseEnter').should(
+      'have.been.calledOnceWith',
+      dummyShapes[1],
+    )
+
+    cy.get(`#${containerId}`).click(350, 50)
+    cy.get('@onShapeClick').should('have.been.calledOnceWith', dummyShapes[1])
+
+    cy.get(`#${containerId} .konvajs-content`).trigger('mousemove', 10, 10)
+    cy.get('@onShapeMouseLeave').should(
+      'have.been.calledOnceWith',
+      dummyShapes[1],
+    )
+    cy.get('@onShapeMouseEnter').should('have.been.calledOnce')
+    cy.get(`#${containerId}`).matchImageSnapshot('shapeClicked')
   })
 
   it('support multi selection', () => {
@@ -277,7 +237,7 @@ describe('AnnotationViewer', () => {
         }}
         id={containerId}
         data={{ image: dummyImage, shapes: dummyShapes }}
-        style={{ height: containerHeight, width: containerWidth }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
         onShapeMultiSelect={onShapeMultiSelectSpy}
       />,
     ).then(() => {
@@ -300,8 +260,49 @@ describe('AnnotationViewer', () => {
     })
   })
 
+  it('does not select shapes when enableSelection is not set', () => {
+    const onShapeMultiSelectSpy = cy.spy().as('onShapeMultiSelectSpy')
+    let stage: Konva.Stage | null = null
+
+    cy.mount(
+      <AnnotationViewer
+        id={containerId}
+        data={{ image: dummyImage, shapes: dummyShapes }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
+        onShapeMultiSelect={onShapeMultiSelectSpy}
+        getStage={(s) => {
+          stage = s
+        }}
+      />,
+    )
+    cy.wait(1000)
+    cy.get(`#${containerId}`)
+      .children()
+      .trigger('keydown', { altKey: true, ctrlKey: true })
+      .trigger('mousedown', { which: 1, clientX: 10, clientY: 10 })
+      .trigger('mousemove', { which: 1, clientX: 600, clientY: 300 })
+    cy.get(`#${containerId}`)
+      .trigger('mouseup')
+      .trigger('keyup', { altKey: true, ctrlKey: true })
+    cy.wait(200)
+    cy.get('@onShapeMultiSelectSpy')
+      .should('not.have.been.called')
+      .then(() => {
+        const shapesLayer = stage?.findOne(`#${KonvaRefs.ShapesLayer}`)
+        expect(shapesLayer).to.be.instanceOf(Konva.Layer)
+        expect((shapesLayer as Konva.Layer).find('Rect')).to.have.length(0)
+        expect((shapesLayer as Konva.Layer).find('Line')).to.have.length(
+          dummyShapes.length,
+        )
+      })
+  })
+
   it('support custom options', () => {
-    dummyShapes[0].config = { fill: 'green', opacity: 0.2 }
+    const [firstShape] = dummyShapes
+    if (!firstShape) {
+      throw new Error('fixture has no shapes')
+    }
+    firstShape.config = { fill: 'green', opacity: 0.2 }
     cy.mount(
       <AnnotationViewer
         options={{
@@ -309,7 +310,7 @@ describe('AnnotationViewer', () => {
         }}
         id={containerId}
         data={{ image: dummyImage, shapes: dummyShapes }}
-        style={{ height: containerHeight, width: containerWidth }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
       />,
     ).then(() => {
       cy.wait(200)
@@ -336,8 +337,8 @@ describe('AnnotationViewer', () => {
     cy.mount(
       <AnnotationViewerStateTester
         id={containerId}
-        containerHeight={containerHeight}
-        containerWidth={containerWidth}
+        containerHeight={CONTAINER_HEIGHT}
+        containerWidth={CONTAINER_WIDTH}
       />,
     ).then(() => {
       cy.get('[data-cy="same-data"]').click()

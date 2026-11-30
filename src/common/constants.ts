@@ -1,6 +1,6 @@
-import { Line } from 'konva/lib/shapes/Line'
+import type { Line } from 'konva/lib/shapes/Line'
 
-import { AnnotationData } from '..'
+import type { AnnotationData } from '@/common/types'
 
 export const DEFAULT_STYLE = {
   height: 300,
@@ -9,9 +9,9 @@ export const DEFAULT_STYLE = {
   backgroundColor: '#001429',
 }
 
-export enum KONVA_REFS {
-  shapesLayer = 'shapes-layer',
-  shape = 'shape',
+export enum KonvaRefs {
+  ShapesLayer = 'shapes-layer',
+  Shape = 'shape',
 }
 
 const STROKE_COLOR = '#FF0000'
@@ -31,14 +31,15 @@ export const DEFAULT_ANNOTATION_VIEWER_OPTIONS = {
   selectionRectConfig: {
     fill: SELECTION_FILL_COLOR,
   },
-  onMouseLeave: (polygon: Line) => {
+  onMouseLeave: (polygon: Line): void => {
     const layer = polygon.getLayer()
     polygon.setAttr('fill', 'transparent')
     layer?.batchDraw()
   },
-  onMouseEnter: (polygon: Line) => {
-    const stroke = polygon.getAttr('stroke')
-    polygon.setAttr('fill', `${stroke}40`)
+  onMouseEnter: (polygon: Line): void => {
+    const stroke = polygon.stroke()
+    const fill = typeof stroke === 'string' ? `${stroke}40` : stroke
+    polygon.setAttr('fill', fill)
     polygon.draw()
   },
   shapeConfig: {

@@ -1,23 +1,28 @@
-import heic2any from 'heic2any'
-import Konva from 'konva'
+import type Konva from 'konva'
+import type { Stage } from 'konva/lib/Stage'
 import UTIF from 'utif'
 
-import { ImageData } from '@/common/types'
+import type {
+  ImageBoundingBox,
+  ImageData,
+  PointerPosition,
+} from '@/common/types'
 
-import { Stage } from '..'
-import { ImageBoundingBox, PointerPosition } from './../common/types'
+import { getZoomScale, setZoomScale } from '@/utils/zoom'
 
-export const dataURItoBlob = (dataURI: string) => {
+export const dataURItoBlob = (dataURI: string): Blob => {
   let byteString
-  const splitDataURL = dataURI.split(',')
-  if (splitDataURL[0].indexOf('base64') >= 0) {
-    // atob decodes base64 data
-    byteString = atob(splitDataURL[1])
+  const [meta, data] = dataURI.split(',')
+  if (meta === undefined || data === undefined) {
+    throw new Error('Invalid Data URI format')
+  }
+  if (meta.includes('base64')) {
+    byteString = atob(data)
   } else {
-    byteString = decodeURI(dataURI.split(',')[1])
+    byteString = decodeURI(data)
   }
 
-  const mimeString = splitDataURL[0].split(':')[1].split(';')[0]
+  const mimeString = meta.split(':')[1]?.split(';')[0]
 
   // write the bytes of the string to a typed array
   const ia = new Uint8Array(byteString.length)
@@ -28,27 +33,109 @@ export const dataURItoBlob = (dataURI: string) => {
   return new Blob([ia], { type: mimeString })
 }
 
-export const prepareImage = async (image: string) => {
-  const blob = await urlToBlob(image)
-  if (blob.type === 'image/heic') {
+const HEIF_MIME_TYPES = new Set([
+  'image/heic',
+  'image/heif',
+  'image/heic-sequence',
+  'image/heif-sequence',
+])
+
+const TIFF_MIME_TYPE = 'image/tiff'
+
+/**
+ * Prepared images by source URL, shared by every viewer and lens so that the
+ * same image is fetched and converted once. Kept small: a converted HEIC or
+ * TIFF image is a full JPEG data URL.
+ */
+const PREPARED_IMAGES_MAX_SIZE = 10
+const preparedImages = new Map<string, Promise<string | undefined>>()
+
+/**
+ * Converts the formats browsers can't display (HEIC, TIFF) to a JPEG data
+ * URL and returns any other image untouched. When the image can't be fetched
+ * (e.g. a cross-origin URL without CORS headers), it is returned untouched
+ * too, so that the browser loads it as a plain image.
+ */
+export const prepareImage = async (image: string): Promise<string> => {
+  // A data URL carries its type: no need to read it to know it is displayable.
+  const dataURIType = /^data:([^;,]*)/i.exec(image)?.[1]?.toLowerCase()
+  if (
+    dataURIType !== undefined &&
+    !HEIF_MIME_TYPES.has(dataURIType) &&
+    dataURIType !== TIFF_MIME_TYPE
+  ) {
+    return image
+  }
+  let prepared = preparedImages.get(image)
+  if (prepared === undefined) {
+    prepared = fetchAndConvertImage(image)
+    const entry = prepared
+    const evict = (): void => {
+      if (preparedImages.get(image) === entry) {
+        preparedImages.delete(image)
+      }
+    }
+    // Don't keep failures: a later call retries.
+    void entry.then((result) => {
+      if (result === undefined) {
+        evict()
+      }
+    }, evict)
+  } else {
+    // Move it last: the first entry is the least recently used one.
+    preparedImages.delete(image)
+  }
+  preparedImages.set(image, prepared)
+  const oldest = preparedImages.keys().next().value
+  if (preparedImages.size > PREPARED_IMAGES_MAX_SIZE && oldest !== undefined) {
+    preparedImages.delete(oldest)
+  }
+  return (await prepared) ?? image
+}
+
+/**
+ * Resolves to `undefined` when the image can't be fetched.
+ */
+const fetchAndConvertImage = async (
+  image: string,
+): Promise<string | undefined> => {
+  let blob: Blob
+  try {
+    blob = await urlToBlob(image)
+  } catch {
+    return undefined
+  }
+  if (HEIF_MIME_TYPES.has(blob.type)) {
     return await heicToJpg(blob)
   }
-  if (blob.type === 'image/tiff') {
+  if (blob.type === TIFF_MIME_TYPE) {
     return await tiffToJpg(blob)
   }
   return image
 }
 
-export const urlToBlob = async (url: string) =>
-  await fetch(url, {
+export const urlToBlob = async (url: string): Promise<Blob> => {
+  // Revalidate rather than reuse a cached response: one stored by a plain
+  // <img> load of the same URL may lack the CORS headers this fetch needs.
+  const response = await fetch(url, {
     method: 'GET',
     cache: 'no-cache',
-  }).then((r) => r.blob())
+  })
+  if (!response.ok) {
+    throw new Error(
+      `Could not fetch the image (HTTP ${String(response.status)})`,
+    )
+  }
+  return await response.blob()
+}
 
-export const tiffToJpg = async (blob: Blob) => {
+export const tiffToJpg = async (blob: Blob): Promise<string> => {
   const arrayBuffer = await blob.arrayBuffer()
   const ifds = UTIF.decode(arrayBuffer)
   const firstPageOfTif = ifds[0]
+  if (firstPageOfTif === undefined) {
+    throw new Error('Invalid TIFF format')
+  }
   UTIF.decodeImage(arrayBuffer, firstPageOfTif)
   const rgba = UTIF.toRGBA8(firstPageOfTif)
 
@@ -59,32 +146,46 @@ export const tiffToJpg = async (blob: Blob) => {
   cnv.width = imageWidth
   cnv.height = imageHeight
 
-  const ctx = cnv.getContext('2d')!
-  const imageData = ctx.createImageData(imageWidth, imageHeight)
-  for (let i = 0; i < rgba.length; i++) {
-    imageData.data[i] = rgba[i]
+  const ctx = cnv.getContext('2d')
+  if (!ctx) {
+    throw new Error('Could not get 2D context')
   }
+  const imageData = ctx.createImageData(imageWidth, imageHeight)
+  imageData.data.set(rgba)
   ctx.putImageData(imageData, 0, 0)
-  return new Promise<string>((resolve, reject) => {
-    cnv.toBlob((blob) => {
-      if (blob) {
-        resolve(URL.createObjectURL(blob))
-      } else {
-        reject('Error getting Blob')
-      }
-    })
-  })
+  return cnv.toDataURL('image/jpeg')
 }
 
-export const heicToJpg = async (blob: Blob) => {
-  const result = await heic2any({ blob })
-  return URL.createObjectURL(result as Blob)
+export const heicToJpg = async (blob: Blob): Promise<string> => {
+  const { default: heic2any } = await import('heic2any')
+  const result = await heic2any({ blob, toType: 'image/jpeg' })
+  const firstImage = Array.isArray(result) ? result[0] : result
+  if (firstImage === undefined) {
+    throw new Error('HEIC file contains no image')
+  }
+  return await blobToDataURL(firstImage)
 }
+
+const blobToDataURL = async (blob: Blob): Promise<string> =>
+  await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result)
+      } else {
+        reject(new Error('Could not read Blob as a data URL'))
+      }
+    }
+    reader.onerror = () => {
+      reject(new Error('Could not read Blob as a data URL'))
+    }
+    reader.readAsDataURL(blob)
+  })
 
 export const computeImageBoundingBox = (
   { clientWidth, clientHeight }: HTMLDivElement,
   imageObj: HTMLImageElement,
-) => {
+): ImageBoundingBox => {
   const imageAspectRatio = imageObj.width / imageObj.height
   const canvasAspectRatio = clientWidth / clientHeight
   let renderableHeight, renderableWidth, xStart, yStart
@@ -103,7 +204,9 @@ export const computeImageBoundingBox = (
   }
 
   return {
-    scale: Number(Number(renderableWidth / imageObj.width).toFixed(3)),
+    scale: Number(
+      ((renderableWidth / imageObj.width) satisfies number).toFixed(3),
+    ),
     x: xStart,
     y: yStart,
     width: Math.round(renderableWidth),
@@ -111,7 +214,7 @@ export const computeImageBoundingBox = (
   }
 }
 
-const resizeStage = (stage: Konva.Stage, container: HTMLDivElement) => {
+const resizeStage = (stage: Konva.Stage, container: HTMLDivElement): void => {
   stage.width(container.clientWidth)
   stage.height(container.clientHeight)
 }
@@ -120,18 +223,18 @@ export const handleResizeImage = (
   stage: Konva.Stage | null,
   container: HTMLDivElement | null,
   { element, shape }: ImageData,
-) => {
+): ImageBoundingBox | undefined => {
   if (!container || !stage) {
     return
   }
   resizeStage(stage, container)
   const imageBoundingBox = computeImageBoundingBox(container, element)
   const { x, y, width, height, scale } = imageBoundingBox
-  stage?.scale({
+  stage.scale({
     x: scale,
     y: scale,
   })
-  stage.setAttr('zoomScale', 1)
+  setZoomScale(stage, 1)
   stage.position({ x, y })
   shape.width(width / scale)
   shape.height(height / scale)
@@ -146,9 +249,9 @@ export const setStageBasedImagePosition = ({
   imageBoundingBox: ImageBoundingBox
   stage: Stage
   newPosition: PointerPosition
-}) => {
+}): void => {
   const { x, y, width, height } = imageBoundingBox
-  const zoomScale = stage.getAttr('zoomScale')
+  const zoomScale = getZoomScale(stage)
   let stageX = stage.x()
   let stageY = stage.y()
   const { x: newStageX, y: newStageY } = newPosition

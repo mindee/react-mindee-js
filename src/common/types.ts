@@ -1,11 +1,10 @@
-import { CSSProperties } from 'react'
-import Konva from 'konva'
-import { Line, LineConfig } from 'konva/lib/shapes/Line'
-import { RectConfig } from 'konva/lib/shapes/Rect'
+import type { CSSProperties } from 'react'
+import type Konva from 'konva'
+import type { Line, LineConfig } from 'konva/lib/shapes/Line'
+import type { RectConfig } from 'konva/lib/shapes/Rect'
+import type { Stage } from 'konva/lib/Stage'
 
-import { Stage } from '..'
-
-export type AnnotationShape<T = any> = T & {
+export type AnnotationShape<T extends object = object> = T & {
   id: string
   coordinates: number[][]
   config?: LineConfig
@@ -30,9 +29,16 @@ export type AnnotationViewerOptions = BaseOptions & {
   onMouseEnter?: (polygon: Line) => void
   onMouseLeave?: (polygon: Line) => void
   onClick?: (polygon: Line) => void
+  /**
+   * Wheel zoom settings. All factors are relative to the fitted image
+   * (1 = image fits the container), independently of its pixel size.
+   */
   zoom?: {
+    /** Multiplier applied per wheel step. */
     modifier: number
+    /** Highest magnification reachable through the wheel. */
     max: number
+    /** @deprecated Unused since 1.3.3; kept so existing option objects still type-check. */
     defaultZoom: number
   }
 }
@@ -65,7 +71,7 @@ export type ZoomOptions = {
   scale?: number
   position?: PointerPosition
 }
-export interface AnnotationViewerProps {
+export type AnnotationViewerProps = {
   id?: string
   getPointerPosition?: (data: PointerPosition) => void
   data?: AnnotationData
@@ -81,7 +87,7 @@ export interface AnnotationViewerProps {
   customZoomLevel?: number
 }
 
-export interface AnnotationLensProps {
+export type AnnotationLensProps = {
   id?: string
   zoomLevel?: number
   data?: AnnotationData

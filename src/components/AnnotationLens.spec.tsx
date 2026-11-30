@@ -1,14 +1,16 @@
 import React, { useState } from 'react'
 import anotherDummyImage from 'cypress/assets/another-demo.jpg'
+import dummyImageHEIC from 'cypress/assets/demo.heic'
 import dummyImage from 'cypress/assets/demo.jpg'
+import dummyImageTIFF from 'cypress/assets/demo.tiff'
 import { dummyShapes } from 'cypress/assets/shapes'
 
-import { AnnotationData } from '@/common/types'
+import type { AnnotationData, PointerPosition } from '@/common/types'
 
 import AnnotationLens from './AnnotationLens'
 
-const containerHeight = 600
-const containerWidth = 600
+const CONTAINER_HEIGHT = 600
+const CONTAINER_WIDTH = 600
 
 type TesterProps = {
   containerWidth: number
@@ -24,9 +26,9 @@ export const AnnotationLensPointerPositionTester = ({
   const [pointerPosition, setPointerPosition] = useState({ x: 0, y: 0 })
 
   const onMove = () => {
-    setPointerPosition((pointerPosition) => ({
-      x: pointerPosition.x + 0.2,
-      y: pointerPosition.y + 0.2,
+    setPointerPosition((pp: PointerPosition) => ({
+      x: pp.x + 0.2,
+      y: pp.y + 0.2,
     }))
   }
   return (
@@ -104,8 +106,8 @@ describe('AnnotationLens', () => {
   it('mount correctly', () => {
     cy.mount(
       <AnnotationLensPointerPositionTester
-        containerHeight={containerHeight}
-        containerWidth={containerWidth}
+        containerHeight={CONTAINER_HEIGHT}
+        containerWidth={CONTAINER_WIDTH}
         id={componentId}
       />,
     ).then(() => {
@@ -116,15 +118,15 @@ describe('AnnotationLens', () => {
         .each(($canvas) => {
           const canvasWidth = $canvas.width()
           const canvasHeight = $canvas.height()
-          cy.wrap(canvasWidth).should('equal', containerWidth)
-          cy.wrap(canvasHeight).should('equal', containerHeight)
+          cy.wrap(canvasWidth).should('equal', CONTAINER_WIDTH)
+          cy.wrap(canvasHeight).should('equal', CONTAINER_HEIGHT)
         })
-      cy.get(`#${componentId}`).matchImageSnapshot(componentId + '.default')
+      cy.get(`#${componentId}`).matchImageSnapshot(`${componentId}.default`)
       cy.get('[data-cy="move-pointer"]')
         .click()
         .then(() => {
           cy.get(`#${componentId}`).matchImageSnapshot(
-            componentId + '.pointer-move.1',
+            `${componentId}.pointer-move.1`,
           )
         })
 
@@ -132,14 +134,14 @@ describe('AnnotationLens', () => {
         .click()
         .then(() => {
           cy.get(`#${componentId}`).matchImageSnapshot(
-            componentId + '.pointer-move.2',
+            `${componentId}.pointer-move.2`,
           )
         })
       cy.get('[data-cy="move-pointer"]')
         .click()
         .then(() => {
           cy.get(`#${componentId}`).matchImageSnapshot(
-            componentId + '.pointer-move.3',
+            `${componentId}.pointer-move.3`,
           )
         })
     })
@@ -149,8 +151,8 @@ describe('AnnotationLens', () => {
     cy.mount(
       <AnnotationLensStateTester
         id={componentId}
-        containerHeight={containerHeight}
-        containerWidth={containerWidth}
+        containerHeight={CONTAINER_HEIGHT}
+        containerWidth={CONTAINER_WIDTH}
       />,
     ).then(() => {
       cy.get('[data-cy="same-data"]').click()
@@ -172,5 +174,47 @@ describe('AnnotationLens', () => {
         'annotationLens.different-orientation',
       )
     })
+  })
+
+  it('shows a TIFF image in the lens', () => {
+    cy.mount(
+      <AnnotationLens
+        id={componentId}
+        data={{ image: dummyImageTIFF, shapes: dummyShapes }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
+      />,
+    )
+    cy.get(`#${componentId}`).should('be.visible')
+    cy.wait(1000)
+    cy.get('canvas')
+      .should('have.length', 2)
+      .each(($canvas) => {
+        const canvasWidth = $canvas.width()
+        const canvasHeight = $canvas.height()
+        cy.wrap(canvasWidth).should('equal', CONTAINER_WIDTH)
+        cy.wrap(canvasHeight).should('equal', CONTAINER_HEIGHT)
+      })
+    cy.get(`#${componentId}`).matchImageSnapshot('annotationLens.tiff.file')
+  })
+
+  it('shows a HEIC image in the lens', () => {
+    cy.mount(
+      <AnnotationLens
+        id={componentId}
+        data={{ image: dummyImageHEIC, shapes: dummyShapes }}
+        style={{ height: CONTAINER_HEIGHT, width: CONTAINER_WIDTH }}
+      />,
+    )
+    cy.get(`#${componentId}`).should('be.visible')
+    cy.wait(1000)
+    cy.get('canvas')
+      .should('have.length', 2)
+      .each(($canvas) => {
+        const canvasWidth = $canvas.width()
+        const canvasHeight = $canvas.height()
+        cy.wrap(canvasWidth).should('equal', CONTAINER_WIDTH)
+        cy.wrap(canvasHeight).should('equal', CONTAINER_HEIGHT)
+      })
+    cy.get(`#${componentId}`).matchImageSnapshot('annotationLens.heic.file')
   })
 })
