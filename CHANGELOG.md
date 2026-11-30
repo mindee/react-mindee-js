@@ -1,5 +1,42 @@
 # CHANGELOG
 
+## v2.0.0
+
+See the [migration guide](https://react-mindee-js.netlify.app/docs/migration) for upgrade steps.
+
+### Breaking changes
+
+- the package is ESM only and ships `dist/index.js` (was `dist/index.mjs`)
+- `konva` is a peer dependency, `^10.7.0` (was a bundled Konva 8 dependency): install it alongside the SDK
+- the `Stage` from `getStage` and the nodes passed to the `options` callbacks are typed Konva 10 objects instead of `any`
+- `AnnotationShape<T = any>` became `AnnotationShape<T extends object = object>`
+- `options.zoom.max` is relative to the image fitted in the container instead of the absolute canvas scale
+- `loadPdfDocument` is no longer exported, use `openPDF`
+- `pdfjs-dist`, `heic2any` and `utif` are bundled as lazy chunks and no longer installed as dependencies
+
+### Changes
+
+- add `openPDF` to open a PDF once and render its pages on demand, with a priority queue, caching and abort support
+- add the `usePDFDocument` hook to load PDF pages lazily, with prefetching and batches
+- add `getZoomScale` to read the zoom relative to the fitted image
+- add `getShapeFromNode` to read the `AnnotationShape` of a polygon (`attrs.shape` is still set)
+- the PDF helpers accept a `File`, `Blob`, `ArrayBuffer` or `Uint8Array` as well as a URL
+- deprecate `getImagesFromPDF` in favour of `openPDF` / `usePDFDocument`
+- bundle the pdf.js worker (no more request to cdnjs) and upgrade pdfjs-dist to v6
+- detect every HEIF MIME type and preprocess TIFF/HEIC images in the lens as well as in the viewer
+- the lens falls back to the plain URL when it cannot fetch an image, and the viewer and lens share one fetch and one HEIC decode
+
+### Fixes
+
+- destroy the stage on unmount
+- call the latest `onShapeClick`, `onShapeMultiSelect` and `getPointerPosition` callbacks instead of stale ones
+- Ctrl/Alt multi-selection now disables dragging, and dragging follows the zoom when the key is released or the window loses focus
+- redraw when `options` change, including values JSON cannot serialise, and reset removed selection rectangle settings
+- keep shapes off the previous image while the next one loads, and log image load errors
+- stop reapplying `customZoomLevel` on window resize
+- keep full precision for the zoom scale, and let the wheel scroll the page when zoom is disabled
+- replace the shared pdf.js worker after it errors
+
 ## v1.7.0
 
 ### Changes
