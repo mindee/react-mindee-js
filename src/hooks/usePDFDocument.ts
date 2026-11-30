@@ -1,98 +1,98 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   openPDF,
   type PDFDocumentHandle,
   type PDFPageOptions,
   type PDFSource,
-} from '@/utils/pdf';
+} from '@/utils/pdf'
 
 export type UsePDFDocumentOptions = {
   /**
    * Pages rendered as soon as the document opens. Defaults to 5. Must be a
    * non-negative integer.
    */
-  prefetch?: number;
+  prefetch?: number
   /**
    * Pages rendered together when one of them is requested. Defaults to 3.
    * Must be a positive integer.
    */
-  batch?: number;
+  batch?: number
   /**
    * Rendering resolution in pixels, see `PDFPageOptions.resolution`.
    * Re-renders on change.
    */
-  resolution?: number;
+  resolution?: number
   /** Rejects documents with more pages, see `OpenPDFOptions.maxPages`. */
-  maxPages?: number;
-};
+  maxPages?: number
+}
 
-export type UsePDFDocumentStatus = 'idle' | 'opening' | 'ready' | 'error';
+export type UsePDFDocumentStatus = 'idle' | 'opening' | 'ready' | 'error'
 
 export type UsePDFDocumentResult = {
-  status: UsePDFDocumentStatus;
-  error: Error | null;
-  numPages: number;
+  status: UsePDFDocumentStatus
+  error: Error | null
+  numPages: number
   /**
    * One slot per page, indexed from 0.
    */
-  pages: (string | undefined)[];
+  pages: (string | undefined)[]
   /** Pages (0-based indexes) whose render is queued or in progress. */
-  loading: ReadonlySet<number>;
+  loading: ReadonlySet<number>
   /**
    * Renders a batch starting at `index` (0-based).
    */
-  loadPage: (index: number) => void;
+  loadPage: (index: number) => void
   /**
    * Renders every page in `[from, to)` (0-based integers, `to` exclusive).
    */
-  loadRange: (from: number, to: number) => void;
+  loadRange: (from: number, to: number) => void
   /** Underlying handle for advanced use, `null` until `status` is `ready`. */
-  document: PDFDocumentHandle | null;
-};
+  document: PDFDocumentHandle | null
+}
 
-const DEFAULT_PREFETCH = 5;
-const DEFAULT_BATCH = 3;
+const DEFAULT_PREFETCH = 5
+const DEFAULT_BATCH = 3
 
-const EMPTY_SET: ReadonlySet<number> = new Set();
+const EMPTY_SET: ReadonlySet<number> = new Set()
 
 type State = {
-  source: PDFSource | null | undefined;
-  maxPages: number | undefined;
-  resolution: number | undefined;
-  status: UsePDFDocumentStatus;
-  error: Error | null;
-  document: PDFDocumentHandle | null;
-  pages: (string | undefined)[];
-  loading: ReadonlySet<number>;
+  source: PDFSource | null | undefined
+  maxPages: number | undefined
+  resolution: number | undefined
+  status: UsePDFDocumentStatus
+  error: Error | null
+  document: PDFDocumentHandle | null
+  pages: (string | undefined)[]
+  loading: ReadonlySet<number>
   /** Indexes to render again after a resolution change. */
-  reload: ReadonlySet<number>;
-};
+  reload: ReadonlySet<number>
+}
 
 /**
  * Pages requested so far, tagged with the document and resolution they were
  * requested for.
  */
 type Requested = {
-  document: PDFDocumentHandle | null;
-  resolution: number | undefined;
-  indexes: Set<number>;
-  controller: AbortController;
-};
+  document: PDFDocumentHandle | null
+  resolution: number | undefined
+  indexes: Set<number>
+  controller: AbortController
+}
 
 const nextGeneration = (
   previous: Requested,
   document: PDFDocumentHandle | null,
   resolution: number | undefined,
 ): Requested => {
-  previous.controller.abort();
+  previous.controller.abort()
   return {
     document,
     resolution,
     indexes: new Set(),
     controller: new AbortController(),
-  };
-};
+  }
+}
 
 const initialState = (
   source: PDFSource | null | undefined,
@@ -108,10 +108,10 @@ const initialState = (
   pages: [],
   loading: EMPTY_SET,
   reload: EMPTY_SET,
-});
+})
 
 const toError = (error: unknown): Error =>
-  error instanceof Error ? error : new Error(String(error));
+  error instanceof Error ? error : new Error(String(error))
 
 /**
  * Boundaries of the batch containing `index`: the first `prefetch` pages form
@@ -124,19 +124,19 @@ const batchBounds = (
   batch: number,
 ): [number, number] => {
   if (index < prefetch) {
-    return [0, Math.min(prefetch, numPages)];
+    return [0, Math.min(prefetch, numPages)]
   }
-  const from = prefetch + Math.floor((index - prefetch) / batch) * batch;
-  return [from, Math.min(from + batch, numPages)];
-};
+  const from = prefetch + Math.floor((index - prefetch) / batch) * batch
+  return [from, Math.min(from + batch, numPages)]
+}
 
 const assertInteger = (name: string, value: number, min: number): void => {
   if (!Number.isInteger(value) || value < min) {
     throw new RangeError(
       `${name} must be an integer >= ${String(min)}, got ${String(value)}`,
-    );
+    )
   }
-};
+}
 
 /**
  * Opens a PDF and renders its pages progressively.
@@ -150,30 +150,30 @@ export const usePDFDocument = (
     batch = DEFAULT_BATCH,
     resolution,
     maxPages,
-  } = options;
-  assertInteger('prefetch', prefetch, 0);
-  assertInteger('batch', batch, 1);
+  } = options
+  assertInteger('prefetch', prefetch, 0)
+  assertInteger('batch', batch, 1)
 
   const [state, setState] = useState<State>(() =>
     initialState(source, maxPages, resolution),
-  );
+  )
   const requested = useRef<Requested>({
     document: null,
     resolution,
     indexes: new Set(),
     controller: new AbortController(),
-  });
+  })
 
   if (state.source !== source || state.maxPages !== maxPages) {
-    setState(initialState(source, maxPages, resolution));
+    setState(initialState(source, maxPages, resolution))
   } else if (state.resolution !== resolution) {
     setState((previous) => {
-      const reload = new Set(previous.loading);
+      const reload = new Set(previous.loading)
       previous.pages.forEach((page, index) => {
         if (page !== undefined) {
-          reload.add(index);
+          reload.add(index)
         }
-      });
+      })
       return {
         ...previous,
         resolution,
@@ -182,30 +182,30 @@ export const usePDFDocument = (
         ),
         loading: EMPTY_SET,
         reload,
-      };
-    });
+      }
+    })
   }
 
   useEffect(() => {
     if (source === null || source === undefined) {
-      return undefined;
+      return undefined
     }
 
-    let handle: PDFDocumentHandle | undefined;
-    const opening = new AbortController();
+    let handle: PDFDocumentHandle | undefined
+    const opening = new AbortController()
     openPDF(source, { maxPages, signal: opening.signal })
       .then(async (opened) => {
         if (opening.signal.aborted) {
-          await opened.destroy();
-          return;
+          await opened.destroy()
+          return
         }
-        handle = opened;
+        handle = opened
         setState((previous) => ({
           ...previous,
           status: 'ready',
           document: opened,
           pages: new Array<string | undefined>(opened.numPages).fill(undefined),
-        }));
+        }))
       })
       .catch((reason: unknown) => {
         if (!opening.signal.aborted) {
@@ -213,22 +213,22 @@ export const usePDFDocument = (
             ...previous,
             status: 'error',
             error: toError(reason),
-          }));
+          }))
         }
-      });
+      })
 
     return () => {
-      opening.abort();
+      opening.abort()
       requested.current = nextGeneration(
         requested.current,
         null,
         requested.current.resolution,
-      );
-      void handle?.destroy();
-    };
-  }, [source, maxPages]);
+      )
+      void handle?.destroy()
+    }
+  }, [source, maxPages])
 
-  const document = state.document;
+  const document = state.document
 
   /** Current generation for `document` at `resolution`, started if needed. */
   const generation = useCallback(
@@ -241,28 +241,28 @@ export const usePDFDocument = (
           requested.current,
           handle,
           resolution,
-        );
+        )
       }
-      return requested.current;
+      return requested.current
     },
     [resolution],
-  );
+  )
 
   const render = useCallback(
     (index: number, pageOptions: PDFPageOptions) => {
       if (document === null) {
-        return;
+        return
       }
-      const tracker = generation(document);
+      const tracker = generation(document)
       if (tracker.indexes.has(index)) {
-        return;
+        return
       }
-      tracker.indexes.add(index);
-      const stale = (): boolean => requested.current !== tracker;
+      tracker.indexes.add(index)
+      const stale = (): boolean => requested.current !== tracker
       setState((previous) => ({
         ...previous,
         loading: new Set(previous.loading).add(index),
-      }));
+      }))
       document
         .getPage(index + 1, {
           ...pageOptions,
@@ -271,36 +271,36 @@ export const usePDFDocument = (
         })
         .then((image) => {
           if (stale()) {
-            return;
+            return
           }
           setState((previous) => {
-            const pages = [...previous.pages];
-            pages[index] = image;
-            return { ...previous, pages };
-          });
+            const pages = [...previous.pages]
+            pages[index] = image
+            return { ...previous, pages }
+          })
         })
         .catch((reason: unknown) => {
           if (stale()) {
-            return;
+            return
           }
-          tracker.indexes.delete(index);
+          tracker.indexes.delete(index)
           if (toError(reason).name !== 'AbortError') {
-            setState((previous) => ({ ...previous, error: toError(reason) }));
+            setState((previous) => ({ ...previous, error: toError(reason) }))
           }
         })
         .finally(() => {
           if (stale()) {
-            return;
+            return
           }
           setState((previous) => {
-            const loading = new Set(previous.loading);
-            loading.delete(index);
-            return { ...previous, loading };
-          });
-        });
+            const loading = new Set(previous.loading)
+            loading.delete(index)
+            return { ...previous, loading }
+          })
+        })
     },
     [document, generation, resolution],
-  );
+  )
 
   const loadRange = useCallback(
     (from: number, to: number) => {
@@ -309,16 +309,16 @@ export const usePDFDocument = (
         !Number.isInteger(from) ||
         !Number.isInteger(to)
       ) {
-        return;
+        return
       }
-      const start = Math.max(0, from);
-      const end = Math.min(document.numPages, to);
+      const start = Math.max(0, from)
+      const end = Math.min(document.numPages, to)
       for (let index = start; index < end; index += 1) {
-        render(index, { priority: 'low' });
+        render(index, { priority: 'low' })
       }
     },
     [document, render],
-  );
+  )
 
   const loadPage = useCallback(
     (index: number) => {
@@ -328,9 +328,9 @@ export const usePDFDocument = (
         index < 0 ||
         index >= document.numPages
       ) {
-        return;
+        return
       }
-      const tracker = generation(document);
+      const tracker = generation(document)
       if (tracker.indexes.has(index)) {
         // Already queued: a second high-priority caller promotes the render.
         void document
@@ -339,27 +339,27 @@ export const usePDFDocument = (
             resolution,
             signal: tracker.controller.signal,
           })
-          .catch(() => undefined);
+          .catch(() => undefined)
       } else {
-        render(index, { priority: 'high' });
+        render(index, { priority: 'high' })
       }
-      loadRange(...batchBounds(index, document.numPages, prefetch, batch));
+      loadRange(...batchBounds(index, document.numPages, prefetch, batch))
     },
     [document, generation, render, loadRange, prefetch, batch, resolution],
-  );
+  )
 
   useEffect(() => {
     if (document !== null) {
-      loadRange(0, prefetch);
+      loadRange(0, prefetch)
     }
-  }, [document, loadRange, prefetch]);
+  }, [document, loadRange, prefetch])
 
-  const reload = state.reload;
+  const reload = state.reload
   useEffect(() => {
     reload.forEach((index) => {
-      render(index, { priority: 'low' });
-    });
-  }, [reload, render]);
+      render(index, { priority: 'low' })
+    })
+  }, [reload, render])
 
   return useMemo(
     () => ({
@@ -373,5 +373,5 @@ export const usePDFDocument = (
       document,
     }),
     [state, document, loadPage, loadRange],
-  );
-};
+  )
+}

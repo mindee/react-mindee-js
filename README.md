@@ -46,9 +46,9 @@ yarn add react-mindee-js konva@^10
 You only need an image and a list of shapes to get started.
 
 ```jsx
-import React from 'react';
-import dummyImage from 'path-to-your/file.jpg';
-import { AnnotationViewer } from 'react-mindee-js';
+import React from 'react'
+import dummyImage from 'path-to-your/file.jpg'
+import { AnnotationViewer } from 'react-mindee-js'
 
 const dummyShapes = [
   {
@@ -69,15 +69,15 @@ const dummyShapes = [
       [0.394, 0.087],
     ],
   },
-];
+]
 
 const data = {
   image: dummyImage,
   shapes: dummyShapes,
-};
+}
 
 function App() {
-  return <AnnotationViewer data={data} />;
+  return <AnnotationViewer data={data} />
 }
 ```
 
@@ -103,18 +103,18 @@ Pages are rendered by batch to accommodate very large documents.
 The simplest way to display a PDF in a React component:
 
 ```jsx
-import { useState } from 'react';
-import { AnnotationViewer, usePDFDocument } from 'react-mindee-js';
+import { useState } from 'react'
+import { AnnotationViewer, usePDFDocument } from 'react-mindee-js'
 
 function Document({ file }) {
   const { status, numPages, pages, loading, loadPage, error } = usePDFDocument(
     file,
     { prefetch: 5, batch: 3 },
-  );
-  const [current, setCurrent] = useState(0);
+  )
+  const [current, setCurrent] = useState(0)
 
-  if (status === 'error') return <p>{error.message}</p>;
-  if (status !== 'ready') return <p>Opening…</p>;
+  if (status === 'error') return <p>{error.message}</p>
+  if (status !== 'ready') return <p>Opening…</p>
 
   return (
     <>
@@ -123,8 +123,8 @@ function Document({ file }) {
           <button
             key={index}
             onClick={() => {
-              setCurrent(index);
-              loadPage(index);
+              setCurrent(index)
+              loadPage(index)
             }}
           >
             {loading.has(index) ? '…' : index + 1}
@@ -135,7 +135,7 @@ function Document({ file }) {
         <AnnotationViewer data={{ image: pages[current], shapes: [] }} />
       )}
     </>
-  );
+  )
 }
 ```
 
@@ -144,17 +144,17 @@ function Document({ file }) {
 For custom scheduling, use the handle directly. Page numbers are **1-based**, like pdf.js.
 
 ```js
-import { openPDF } from 'react-mindee-js';
+import { openPDF } from 'react-mindee-js'
 
-const doc = await openPDF(file, { maxPages: 100 });
-doc.numPages; // 5
+const doc = await openPDF(file, { maxPages: 100 })
+doc.numPages // 5
 
-const first = await doc.getPage(1, { priority: 'high' }); // blob: URL
+const first = await doc.getPage(1, { priority: 'high' }) // blob: URL
 for await (const { pageNumber, image } of doc.getPages(2, 4)) {
   // inclusive range, yielded as soon as each page is ready
 }
 
-await doc.destroy(); // revokes every blob: URL handed out by this handle
+await doc.destroy() // revokes every blob: URL handed out by this handle
 ```
 
 ### `getPDFPageCount` / `getImagesFromPDF`

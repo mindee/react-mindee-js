@@ -1,4 +1,4 @@
-import { openPDF, type PDFSource } from './pdf';
+import { openPDF, type PDFSource } from './pdf'
 
 /**
  * Renders every page of a PDF to a PNG data URL. Pages that fail to render
@@ -13,10 +13,10 @@ export default async function getImagesFromPDF(
   onSuccess?: () => void,
   resolution?: number,
 ): Promise<string[]> {
-  const pdf = await openPDF(file, { maxPages });
+  const pdf = await openPDF(file, { maxPages })
   try {
-    onSuccess?.();
-    const pageNumbers = Array.from({ length: pdf.numPages }, (_, i) => i + 1);
+    onSuccess?.()
+    const pageNumbers = Array.from({ length: pdf.numPages }, (_, i) => i + 1)
     const results = await Promise.allSettled(
       pageNumbers.map(
         async (pageNumber) =>
@@ -26,14 +26,14 @@ export default async function getImagesFromPDF(
             priority: 'low',
           }),
       ),
-    );
+    )
     return results
       .filter(
         (result): result is PromiseFulfilledResult<string> =>
           result.status === 'fulfilled',
       )
-      .map((result) => result.value);
+      .map((result) => result.value)
   } finally {
-    await pdf.destroy();
+    await pdf.destroy()
   }
 }

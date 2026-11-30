@@ -1,4 +1,4 @@
-import { openPDF, type PDFSource } from './pdf';
+import { openPDF, type PDFSource } from './pdf'
 
 /**
  * Counts the pages of a PDF.
@@ -6,10 +6,10 @@ import { openPDF, type PDFSource } from './pdf';
 export default async function getPDFPageCount(
   file: PDFSource,
 ): Promise<number> {
-  const pdf = await openPDF(file);
+  const pdf = await openPDF(file)
   try {
-    return pdf.numPages;
+    return pdf.numPages
   } finally {
-    await pdf.destroy();
+    await pdf.destroy()
   }
 }

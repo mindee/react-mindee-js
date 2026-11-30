@@ -1,28 +1,28 @@
-import type * as Pdfjs from 'pdfjs-dist';
+import type * as Pdfjs from 'pdfjs-dist'
 import type {
   PDFDocumentProxy,
   PDFPageProxy,
   PDFWorker,
   RenderTask,
-} from 'pdfjs-dist';
+} from 'pdfjs-dist'
 
-import { MAX_PDF_SCALE, PDF_RESOLUTION } from '@/common/constants';
+import { MAX_PDF_SCALE, PDF_RESOLUTION } from '@/common/constants'
 
 type PdfjsRuntime = {
-  pdfjs: typeof Pdfjs;
-  createPdfWorker: () => Worker;
-};
+  pdfjs: typeof Pdfjs
+  createPdfWorker: () => Worker
+}
 
 /** A pdf.js worker and the number of open documents using it. */
 type WorkerEntry = {
-  worker: PDFWorker;
-  port: Worker;
-  documents: number;
-  retired: boolean;
-};
+  worker: PDFWorker
+  port: Worker
+  documents: number
+  retired: boolean
+}
 
-let runtime: Promise<PdfjsRuntime> | undefined;
-let currentWorker: WorkerEntry | undefined;
+let runtime: Promise<PdfjsRuntime> | undefined
+let currentWorker: WorkerEntry | undefined
 
 /**
  * Loads pdf.js and its worker on first use, so consumers need no CDN access or
@@ -32,27 +32,27 @@ const loadPdfjs = async (): Promise<PdfjsRuntime> => {
   runtime ??= Promise.all([import('pdfjs-dist'), import('./pdfWorker')])
     .then(([pdfjs, { createPdfWorker }]) => ({ pdfjs, createPdfWorker }))
     .catch((error: unknown) => {
-      runtime = undefined;
-      throw error;
-    });
-  return await runtime;
-};
+      runtime = undefined
+      throw error
+    })
+  return await runtime
+}
 
 /** Terminates a retired worker once its last document is released. */
 const closeIfIdle = (entry: WorkerEntry): void => {
   if (entry.retired && entry.documents === 0) {
-    entry.worker.destroy();
-    entry.port.terminate();
+    entry.worker.destroy()
+    entry.port.terminate()
   }
-};
+}
 
 const retireWorker = (entry: WorkerEntry): void => {
-  entry.retired = true;
+  entry.retired = true
   if (currentWorker === entry) {
-    currentWorker = undefined;
+    currentWorker = undefined
   }
-  closeIfIdle(entry);
-};
+  closeIfIdle(entry)
+}
 
 /**
  * Returns the shared worker, wrapped in one long-lived `PDFWorker` handed
@@ -71,43 +71,43 @@ const acquireWorker = ({
   createPdfWorker,
 }: PdfjsRuntime): WorkerEntry => {
   if (currentWorker?.worker.destroyed === true) {
-    retireWorker(currentWorker);
+    retireWorker(currentWorker)
   }
   if (currentWorker === undefined) {
-    const port = createPdfWorker();
+    const port = createPdfWorker()
     const entry: WorkerEntry = {
       worker: pdfjs.PDFWorker.create({ port }),
       port,
       documents: 0,
       retired: false,
-    };
+    }
     port.addEventListener('error', () => {
-      retireWorker(entry);
-    });
-    currentWorker = entry;
+      retireWorker(entry)
+    })
+    currentWorker = entry
   }
-  currentWorker.documents += 1;
-  return currentWorker;
-};
+  currentWorker.documents += 1
+  return currentWorker
+}
 
 /** Returns an idempotent function that gives the document's slot back. */
 const workerRelease = (entry: WorkerEntry): (() => void) => {
-  let released = false;
+  let released = false
   return () => {
     if (released) {
-      return;
+      return
     }
-    released = true;
-    entry.documents -= 1;
-    closeIfIdle(entry);
-  };
-};
+    released = true
+    entry.documents -= 1
+    closeIfIdle(entry)
+  }
+}
 
-export type PDFSource = string | Blob | ArrayBuffer | Uint8Array;
+export type PDFSource = string | Blob | ArrayBuffer | Uint8Array
 
-export type PDFPageOutput = 'object-url' | 'data-url';
+export type PDFPageOutput = 'object-url' | 'data-url'
 
-export type PDFPagePriority = 'high' | 'low';
+export type PDFPagePriority = 'high' | 'low'
 
 export type PDFPageOptions = {
   /**
@@ -116,33 +116,33 @@ export type PDFPageOptions = {
    * as 50 000 for thumbnails. Renders at different resolutions are cached
    * independently. Must be a finite positive number.
    */
-  resolution?: number;
+  resolution?: number
   /**
    * `object-url` (default) returns a `blob:` URL backed by a PNG blob, which
    * is cheaper to hold in memory and is revoked by `destroy()`. `data-url`
    * returns a base64 PNG data URL for callers that need a self-contained
    * string.
    */
-  output?: PDFPageOutput;
+  output?: PDFPageOutput
   /**
    * `high` (default for `getPage`) puts the request ahead of everything still
    * waiting, so that a page the user explicitly asked for is rendered before
    * background prefetches. `low` (default for `getPages`) appends to the
    * queue.
    */
-  priority?: PDFPagePriority;
+  priority?: PDFPagePriority
   /**
    * Aborting removes the request from the queue, or cancels the in-progress
    * render, and rejects the returned promise with an `AbortError`.
    */
-  signal?: AbortSignal;
-};
+  signal?: AbortSignal
+}
 
 export type PDFRenderedPage = {
   /** 1-based page number. */
-  pageNumber: number;
-  image: string;
-};
+  pageNumber: number
+  image: string
+}
 
 /**
  * A parsed PDF document from which pages can be rendered on demand. Pages
@@ -151,9 +151,9 @@ export type PDFRenderedPage = {
  * the handle.
  */
 export type PDFDocumentHandle = {
-  readonly numPages: number;
+  readonly numPages: number
   /** Renders a single page. `pageNumber` is 1-based, like pdf.js. */
-  getPage: (pageNumber: number, options?: PDFPageOptions) => Promise<string>;
+  getPage: (pageNumber: number, options?: PDFPageOptions) => Promise<string>
   /**
    * Renders pages `from` to `to` inclusive (1-based) one after the other,
    * yielding each page as soon as it is ready. Iterate with `for await`;
@@ -163,66 +163,66 @@ export type PDFDocumentHandle = {
     from: number,
     to: number,
     options?: PDFPageOptions,
-  ) => AsyncIterable<PDFRenderedPage>;
+  ) => AsyncIterable<PDFRenderedPage>
   /**
    * Cancels pending renders, revokes every object URL handed out by this
    * handle and releases the pdf.js document. The handle is unusable after.
    */
-  destroy: () => Promise<void>;
-};
+  destroy: () => Promise<void>
+}
 
 export type OpenPDFOptions = {
   /** Rejects with a `TooManyPagesError` when the document has more pages. */
-  maxPages?: number;
+  maxPages?: number
   /**
    * Aborting stops the download/parse, releases the partial document and
    * rejects with an `AbortError`.
    */
-  signal?: AbortSignal;
-};
+  signal?: AbortSignal
+}
 
 /** One awaiting caller of a render; several callers can share a request. */
 type Caller = {
-  resolve: (image: string) => void;
-  reject: (error: unknown) => void;
-  signal: AbortSignal | undefined;
-  onAbort: (() => void) | undefined;
-};
+  resolve: (image: string) => void
+  reject: (error: unknown) => void
+  signal: AbortSignal | undefined
+  onAbort: (() => void) | undefined
+}
 
 /**
  * A page render shared by every caller that asked for the same page at the
  * same resolution and output. It is cancelled only once all of them aborted.
  */
 type RenderRequest = {
-  key: string;
-  pageNumber: number;
-  resolution: number;
-  output: PDFPageOutput;
-  callers: Caller[];
-};
+  key: string
+  pageNumber: number
+  resolution: number
+  output: PDFPageOutput
+  callers: Caller[]
+}
 
 const abortError = (): Error => {
-  const error = new Error('PDF page rendering was aborted');
-  error.name = 'AbortError';
-  return error;
-};
+  const error = new Error('PDF page rendering was aborted')
+  error.name = 'AbortError'
+  return error
+}
 
 const tooManyPagesError = (): Error => {
-  const error = new Error('Too many pages');
-  error.name = 'TooManyPagesError';
-  return error;
-};
+  const error = new Error('Too many pages')
+  error.name = 'TooManyPagesError'
+  return error
+}
 
 const destroyedError = (): Error =>
-  new Error('This PDF document handle has been destroyed');
+  new Error('This PDF document handle has been destroyed')
 
 const assertResolution = (resolution: number): void => {
   if (!Number.isFinite(resolution) || resolution <= 0) {
     throw new RangeError(
       `resolution must be a positive number, got ${String(resolution)}`,
-    );
+    )
   }
-};
+}
 
 const assertPageInRange = (pageNumber: number, numPages: number): void => {
   if (
@@ -232,9 +232,9 @@ const assertPageInRange = (pageNumber: number, numPages: number): void => {
   ) {
     throw new RangeError(
       `Page ${String(pageNumber)} is out of range (1-${String(numPages)})`,
-    );
+    )
   }
-};
+}
 
 /**
  * pdf.js transfers `data` to its worker and takes ownership of the buffer, so
@@ -244,27 +244,27 @@ const toDocumentParameters = async (
   source: PDFSource,
 ): Promise<{ url: string } | { data: Uint8Array }> => {
   if (typeof source === 'string') {
-    return { url: source };
+    return { url: source }
   }
   if (source instanceof Blob) {
-    return { data: new Uint8Array(await source.arrayBuffer()) };
+    return { data: new Uint8Array(await source.arrayBuffer()) }
   }
   if (source instanceof Uint8Array) {
-    return { data: source.slice() };
+    return { data: source.slice() }
   }
-  return { data: new Uint8Array(source.slice(0)) };
-};
+  return { data: new Uint8Array(source.slice(0)) }
+}
 
 const canvasToBlob = async (canvas: HTMLCanvasElement): Promise<Blob> =>
   await new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob === null) {
-        reject(new Error('Could not encode the rendered PDF page'));
+        reject(new Error('Could not encode the rendered PDF page'))
       } else {
-        resolve(blob);
+        resolve(blob)
       }
-    }, 'image/png');
-  });
+    }, 'image/png')
+  })
 
 /**
  * Serial, priority-ordered render queue bound to one pdf.js document. Only
@@ -272,12 +272,12 @@ const canvasToBlob = async (canvas: HTMLCanvasElement): Promise<Blob> =>
  * only be delayed by the single page currently being drawn.
  */
 class PDFRenderQueue {
-  private readonly queue: RenderRequest[] = [];
-  private readonly cache = new Map<string, string>();
-  private readonly inFlight = new Map<string, RenderRequest>();
-  private readonly objectUrls = new Set<string>();
-  private current: { request: RenderRequest; task?: RenderTask } | undefined;
-  private destroyed = false;
+  private readonly queue: RenderRequest[] = []
+  private readonly cache = new Map<string, string>()
+  private readonly inFlight = new Map<string, RenderRequest>()
+  private readonly objectUrls = new Set<string>()
+  private current: { request: RenderRequest; task?: RenderTask } | undefined
+  private destroyed = false
 
   constructor(private readonly document: PDFDocumentProxy) {}
 
@@ -287,63 +287,63 @@ class PDFRenderQueue {
     defaultPriority: PDFPagePriority,
   ): Promise<string> {
     if (this.destroyed) {
-      throw destroyedError();
+      throw destroyedError()
     }
-    assertPageInRange(pageNumber, this.document.numPages);
-    const resolution = options.resolution ?? PDF_RESOLUTION;
-    assertResolution(resolution);
+    assertPageInRange(pageNumber, this.document.numPages)
+    const resolution = options.resolution ?? PDF_RESOLUTION
+    assertResolution(resolution)
     if (options.signal?.aborted === true) {
-      throw abortError();
+      throw abortError()
     }
 
-    const output = options.output ?? 'object-url';
-    const key = `${String(pageNumber)}@${String(resolution)}:${output}`;
+    const output = options.output ?? 'object-url'
+    const key = `${String(pageNumber)}@${String(resolution)}:${output}`
 
-    const cached = this.cache.get(key);
+    const cached = this.cache.get(key)
     if (cached !== undefined) {
-      return cached;
+      return cached
     }
 
-    const priority = options.priority ?? defaultPriority;
-    let request = this.inFlight.get(key);
+    const priority = options.priority ?? defaultPriority
+    let request = this.inFlight.get(key)
     if (request === undefined) {
-      request = { key, pageNumber, resolution, output, callers: [] };
-      this.inFlight.set(key, request);
-      this.queue.push(request);
+      request = { key, pageNumber, resolution, output, callers: [] }
+      this.inFlight.set(key, request)
+      this.queue.push(request)
     }
     if (priority === 'high') {
-      this.promote(request);
+      this.promote(request)
     }
-    const image = this.attach(request, options.signal);
-    void this.drain();
-    return await image;
+    const image = this.attach(request, options.signal)
+    void this.drain()
+    return await image
   }
 
   public async destroy(): Promise<void> {
     if (this.destroyed) {
-      return;
+      return
     }
-    this.destroyed = true;
+    this.destroyed = true
     this.queue.splice(0).forEach((request) => {
       this.settle(request, (caller) => {
-        caller.reject(destroyedError());
-      });
-    });
-    this.current?.task?.cancel();
+        caller.reject(destroyedError())
+      })
+    })
+    this.current?.task?.cancel()
     this.objectUrls.forEach((url) => {
-      URL.revokeObjectURL(url);
-    });
-    this.objectUrls.clear();
-    this.cache.clear();
-    await this.document.loadingTask.destroy();
+      URL.revokeObjectURL(url)
+    })
+    this.objectUrls.clear()
+    this.cache.clear()
+    await this.document.loadingTask.destroy()
   }
 
   /** Moves a queued request to the front; no-op if it is already rendering. */
   private promote(request: RenderRequest): void {
-    const index = this.queue.indexOf(request);
+    const index = this.queue.indexOf(request)
     if (index > 0) {
-      this.queue.splice(index, 1);
-      this.queue.unshift(request);
+      this.queue.splice(index, 1)
+      this.queue.unshift(request)
     }
   }
 
@@ -357,15 +357,15 @@ class PDFRenderQueue {
     signal: AbortSignal | undefined,
   ): Promise<string> {
     return await new Promise<string>((resolve, reject) => {
-      const caller: Caller = { resolve, reject, signal, onAbort: undefined };
+      const caller: Caller = { resolve, reject, signal, onAbort: undefined }
       if (signal !== undefined) {
         caller.onAbort = () => {
-          this.detach(request, caller);
-        };
-        signal.addEventListener('abort', caller.onAbort, { once: true });
+          this.detach(request, caller)
+        }
+        signal.addEventListener('abort', caller.onAbort, { once: true })
       }
-      request.callers.push(caller);
-    });
+      request.callers.push(caller)
+    })
   }
 
   /**
@@ -375,32 +375,32 @@ class PDFRenderQueue {
    * fresh render instead of joining the cancelled one.
    */
   private detach(request: RenderRequest, caller: Caller): void {
-    const index = request.callers.indexOf(caller);
+    const index = request.callers.indexOf(caller)
     if (index === -1) {
-      return;
+      return
     }
-    request.callers.splice(index, 1);
-    caller.reject(abortError());
+    request.callers.splice(index, 1)
+    caller.reject(abortError())
     if (request.callers.length > 0) {
-      return;
+      return
     }
-    const queued = this.queue.indexOf(request);
+    const queued = this.queue.indexOf(request)
     if (queued !== -1) {
-      this.queue.splice(queued, 1);
-      this.inFlight.delete(request.key);
-      return;
+      this.queue.splice(queued, 1)
+      this.inFlight.delete(request.key)
+      return
     }
     if (this.current?.request === request) {
-      this.inFlight.delete(request.key);
-      this.current.task?.cancel();
+      this.inFlight.delete(request.key)
+      this.current.task?.cancel()
     }
   }
 
   /** Releases an image produced after `destroy()` so it does not leak. */
   private discard(request: RenderRequest, image: string): void {
     if (request.output === 'object-url') {
-      this.objectUrls.delete(image);
-      URL.revokeObjectURL(image);
+      this.objectUrls.delete(image)
+      URL.revokeObjectURL(image)
     }
   }
 
@@ -410,53 +410,53 @@ class PDFRenderQueue {
     settleCaller: (caller: Caller) => void,
   ): void {
     if (this.inFlight.get(request.key) === request) {
-      this.inFlight.delete(request.key);
+      this.inFlight.delete(request.key)
     }
     request.callers.splice(0).forEach((caller) => {
       if (caller.signal !== undefined && caller.onAbort !== undefined) {
-        caller.signal.removeEventListener('abort', caller.onAbort);
+        caller.signal.removeEventListener('abort', caller.onAbort)
       }
-      settleCaller(caller);
-    });
+      settleCaller(caller)
+    })
   }
 
   private async drain(): Promise<void> {
     if (this.current !== undefined) {
-      return;
+      return
     }
-    let request = this.queue.shift();
+    let request = this.queue.shift()
     while (request !== undefined) {
-      this.current = { request };
+      this.current = { request }
       try {
-        const image = await this.render(request);
+        const image = await this.render(request)
         if (this.destroyed) {
-          this.discard(request, image);
-          throw destroyedError();
+          this.discard(request, image)
+          throw destroyedError()
         }
-        this.cache.set(request.key, image);
+        this.cache.set(request.key, image)
         this.settle(request, (caller) => {
-          caller.resolve(image);
-        });
+          caller.resolve(image)
+        })
       } catch (error: unknown) {
-        const reason = this.destroyed ? destroyedError() : error;
+        const reason = this.destroyed ? destroyedError() : error
         this.settle(request, (caller) => {
-          caller.reject(reason);
-        });
+          caller.reject(reason)
+        })
       } finally {
-        this.current = undefined;
+        this.current = undefined
       }
-      request = this.queue.shift();
+      request = this.queue.shift()
     }
   }
 
   private async render(request: RenderRequest): Promise<string> {
-    const page = await this.document.getPage(request.pageNumber);
+    const page = await this.document.getPage(request.pageNumber)
     try {
-      return await this.paint(page, request);
+      return await this.paint(page, request)
     } finally {
       // The encoded image is cached by the queue; drop pdf.js's own
       // operator list and decoded resources for this page.
-      page.cleanup();
+      page.cleanup()
     }
   }
 
@@ -464,31 +464,31 @@ class PDFRenderQueue {
     page: PDFPageProxy,
     request: RenderRequest,
   ): Promise<string> {
-    const { width, height } = page.getViewport({ scale: 1 });
+    const { width, height } = page.getViewport({ scale: 1 })
     const scale = Math.min(
       (request.resolution / (height * width)) ** (1 / 2),
       MAX_PDF_SCALE,
-    );
-    const viewport = page.getViewport({ scale });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.floor(viewport.width));
-    canvas.height = Math.max(1, Math.floor(viewport.height));
+    )
+    const viewport = page.getViewport({ scale })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.floor(viewport.width))
+    canvas.height = Math.max(1, Math.floor(viewport.height))
 
-    const task = page.render({ canvas, viewport });
+    const task = page.render({ canvas, viewport })
     if (this.current?.request === request) {
-      this.current.task = task;
+      this.current.task = task
     }
     if (request.callers.length === 0 || this.destroyed) {
-      task.cancel();
+      task.cancel()
     }
-    await task.promise;
+    await task.promise
 
     if (request.output === 'data-url') {
-      return canvas.toDataURL('image/png');
+      return canvas.toDataURL('image/png')
     }
-    const url = URL.createObjectURL(await canvasToBlob(canvas));
-    this.objectUrls.add(url);
-    return url;
+    const url = URL.createObjectURL(await canvasToBlob(canvas))
+    this.objectUrls.add(url)
+    return url
   }
 }
 
@@ -510,80 +510,80 @@ export const openPDF = async (
   source: PDFSource,
   options: OpenPDFOptions = {},
 ): Promise<PDFDocumentHandle> => {
-  const { signal } = options;
-  const isAborted = (): boolean => signal?.aborted === true;
+  const { signal } = options
+  const isAborted = (): boolean => signal?.aborted === true
   if (isAborted()) {
-    throw abortError();
+    throw abortError()
   }
-  const pdfjsRuntime = await loadPdfjs();
-  const parameters = await toDocumentParameters(source);
+  const pdfjsRuntime = await loadPdfjs()
+  const parameters = await toDocumentParameters(source)
   if (isAborted()) {
-    throw abortError();
+    throw abortError()
   }
-  const workerEntry = acquireWorker(pdfjsRuntime);
-  const releaseWorker = workerRelease(workerEntry);
+  const workerEntry = acquireWorker(pdfjsRuntime)
+  const releaseWorker = workerRelease(workerEntry)
   const loadingTask = pdfjsRuntime.pdfjs.getDocument({
     ...parameters,
     worker: workerEntry.worker,
-  });
+  })
   const close = async (): Promise<void> => {
     try {
-      await loadingTask.destroy();
+      await loadingTask.destroy()
     } finally {
-      releaseWorker();
+      releaseWorker()
     }
-  };
+  }
   const onAbort = (): void => {
-    void loadingTask.destroy();
-  };
-  signal?.addEventListener('abort', onAbort, { once: true });
-  let pdf: PDFDocumentProxy;
+    void loadingTask.destroy()
+  }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  let pdf: PDFDocumentProxy
   try {
-    pdf = await loadingTask.promise;
+    pdf = await loadingTask.promise
   } catch (error: unknown) {
     // Not awaited: on a dead worker the destroy may never settle.
-    close().catch(() => undefined);
-    throw isAborted() ? abortError() : error;
+    close().catch(() => undefined)
+    throw isAborted() ? abortError() : error
   } finally {
-    signal?.removeEventListener('abort', onAbort);
+    signal?.removeEventListener('abort', onAbort)
   }
   if (isAborted()) {
-    await close();
-    throw abortError();
+    await close()
+    throw abortError()
   }
   if (options.maxPages !== undefined && pdf.numPages > options.maxPages) {
-    await close();
-    throw tooManyPagesError();
+    await close()
+    throw tooManyPagesError()
   }
 
-  const queue = new PDFRenderQueue(pdf);
+  const queue = new PDFRenderQueue(pdf)
   return {
     numPages: pdf.numPages,
     getPage: async (pageNumber, pageOptions = {}) =>
       await queue.request(pageNumber, pageOptions, 'high'),
     getPages: (from, to, pageOptions = {}) => ({
       async *[Symbol.asyncIterator]() {
-        assertPageInRange(from, pdf.numPages);
-        assertPageInRange(to, pdf.numPages);
+        assertPageInRange(from, pdf.numPages)
+        assertPageInRange(to, pdf.numPages)
         if (to < from) {
           throw new RangeError(
             `Invalid page range: ${String(from)}-${String(to)}`,
-          );
+          )
         }
         for (let pageNumber = from; pageNumber <= to; pageNumber += 1) {
           yield {
             pageNumber,
             image: await queue.request(pageNumber, pageOptions, 'low'),
-          };
+          }
         }
       },
     }),
     destroy: async () => {
       try {
-        await queue.destroy();
+        await queue.destroy()
       } finally {
-        releaseWorker();
+        releaseWorker()
       }
     },
-  };
-};
+  }
+}
