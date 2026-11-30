@@ -1,8 +1,8 @@
 <!--
 
-Have you read react-mindee-js's Code of Conduct? By filing an Issue, you are expected to comply with it, including treating everyone with respect: [Code of Conduct](CODE_OF_CONDUCT.md)
+Have you read react-mindee-js's Code of Conduct? By filing an Issue, you are expected to comply with it, including treating everyone with respect: [Code of Conduct](https://github.com/mindee/react-mindee-js/blob/main/CODE_OF_CONDUCT.md)
 
-Do you want to ask a question? Are you looking for enterprise support? Get in touch via [email](contact@mindee.com)
+Do you want to ask a question? Are you looking for enterprise support? Get in touch via [email](mailto:contact@mindee.com)
 
 -->
 
@@ -37,7 +37,7 @@ Put an X between the brackets on this line if you have done all of the following
 
 ### Versions
 
-<!-- You can get this information with `npm list | grep react-mindee-js`.
+<!-- You can get this information with `npm list react-mindee-js` (or `pnpm list react-mindee-js`).
 Also, please include the browser, OS and what version you're running. -->
 
 ### Additional Information
