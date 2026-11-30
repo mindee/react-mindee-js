@@ -211,7 +211,13 @@ describe('usePDFDocument', () => {
   it('re-renders every page at the new resolution when the option changes', () => {
     const Resizer = (): JSX.Element => {
       const [resolution, setResolution] = useState(100_000)
-      const result = usePDFDocument(multiPage, { prefetch: 2, resolution })
+      const result = usePDFDocument(multiPage, {
+        prefetch: 2,
+        // One page per batch, so loading the last page renders only that page
+        // and the ready count below is final, not a transient state.
+        batch: 1,
+        resolution,
+      })
       return (
         <div>
           <span data-cy="status">{result.status}</span>
